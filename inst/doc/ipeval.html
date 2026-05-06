@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+
+<html>
+
+<head>
+
+<meta charset="utf-8" />
+<meta name="generator" content="pandoc" />
+<meta http-equiv="X-UA-Compatible" content="IE=EDGE" />
+
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+
+<meta name="author" content="Jasper W.A. van Egeraat, Ruth Keogh, Nan van Geloven" />
+
+
+<title>ipeval: an R package for validating predictions under interventions</title>
+
+<script>// Pandoc 2.9 adds attributes on both header and div. We remove the former (to
+// be compatible with the behavior of Pandoc < 2.8).
+document.addEventListener('DOMContentLoaded', function(e) {
+  var hs = document.querySelectorAll("div.section[class*='level'] > :first-child");
+  var i, h, a;
+  for (i = 0; i < hs.length; i++) {
+    h = hs[i];
+    if (!/^h[1-6]$/i.test(h.tagName)) continue;  // it should be a header h1-h6
+    a = h.attributes;
+    while (a.length > 0) h.removeAttribute(a[0].name);
+  }
+});
+</script>
+
+<style type="text/css">
+code{white-space: pre-wrap;}
+span.smallcaps{font-variant: small-caps;}
+span.underline{text-decoration: underline;}
+div.column{display: inline-block; vertical-align: top; width: 50%;}
+div.hanging-indent{margin-left: 1.5em; text-indent: -1.5em;}
+ul.task-list{list-style: none;}
+</style>
+
+
+
+<style type="text/css">
+code {
+white-space: pre;
+}
+.sourceCode {
+overflow: visible;
+}
+</style>
+<style type="text/css" data-origin="pandoc">
+html { -webkit-text-size-adjust: 100%; }
+pre > code.sourceCode { white-space: pre; position: relative; }
+pre > code.sourceCode > span { display: inline-block; line-height: 1.25; }
+pre > code.sourceCode > span:empty { height: 1.2em; }
+.sourceCode { overflow: visible; }
+code.sourceCode > span { color: inherit; text-decoration: inherit; }
+div.sourceCode { margin: 1em 0; }
+pre.sourceCode { margin: 0; }
+@media screen {
+div.sourceCode { overflow: auto; }
+}
+@media print {
+pre > code.sourceCode { white-space: pre-wrap; }
+pre > code.sourceCode > span { text-indent: -5em; padding-left: 5em; }
+}
+pre.numberSource code
+{ counter-reset: source-line 0; }
+pre.numberSource code > span
+{ position: relative; left: -4em; counter-increment: source-line; }
+pre.numberSource code > span > a:first-child::before
+{ content: counter(source-line);
+position: relative; left: -1em; text-align: right; vertical-align: baseline;
+border: none; display: inline-block;
+-webkit-touch-callout: none; -webkit-user-select: none;
+-khtml-user-select: none; -moz-user-select: none;
+-ms-user-select: none; user-select: none;
+padding: 0 4px; width: 4em;
+color: #aaaaaa;
+}
+pre.numberSource { margin-left: 3em; border-left: 1px solid #aaaaaa; padding-left: 4px; }
+div.sourceCode
+{ }
+@media screen {
+pre > code.sourceCode > span > a:first-child::before { text-decoration: underline; }
+}
+code span.al { color: #ff0000; font-weight: bold; } 
+code span.an { color: #60a0b0; font-weight: bold; font-style: italic; } 
+code span.at { color: #7d9029; } 
+code span.bn { color: #40a070; } 
+code span.bu { color: #008000; } 
+code span.cf { color: #007020; font-weight: bold; } 
+code span.ch { color: #4070a0; } 
+code span.cn { color: #880000; } 
+code span.co { color: #60a0b0; font-style: italic; } 
+code span.cv { color: #60a0b0; font-weight: bold; font-style: italic; } 
+code span.do { color: #ba2121; font-style: italic; } 
+code span.dt { color: #902000; } 
+code span.dv { color: #40a070; } 
+code span.er { color: #ff0000; font-weight: bold; } 
+code span.ex { } 
+code span.fl { color: #40a070; } 
+code span.fu { color: #06287e; } 
+code span.im { color: #008000; font-weight: bold; } 
+code span.in { color: #60a0b0; font-weight: bold; font-style: italic; } 
+code span.kw { color: #007020; font-weight: bold; } 
+code span.op { color: #666666; } 
+code span.ot { color: #007020; } 
+code span.pp { color: #bc7a00; } 
+code span.sc { color: #4070a0; } 
+code span.ss { color: #bb6688; } 
+code span.st { color: #4070a0; } 
+code span.va { color: #19177c; } 
+code span.vs { color: #4070a0; } 
+code span.wa { color: #60a0b0; font-weight: bold; font-style: italic; } 
+</style>
+<script>
+// apply pandoc div.sourceCode style to pre.sourceCode instead
+(function() {
+  var sheets = document.styleSheets;
+  for (var i = 0; i < sheets.length; i++) {
+    if (sheets[i].ownerNode.dataset["origin"] !== "pandoc") continue;
+    try { var rules = sheets[i].cssRules; } catch (e) { continue; }
+    var j = 0;
+    while (j < rules.length) {
+      var rule = rules[j];
+      // check if there is a div.sourceCode rule
+      if (rule.type !== rule.STYLE_RULE || rule.selectorText !== "div.sourceCode") {
+        j++;
+        continue;
+      }
+      var style = rule.style.cssText;
+      // check if color or background-color is set
+      if (rule.style.color === '' && rule.style.backgroundColor === '') {
+        j++;
+        continue;
+      }
+      // replace div.sourceCode by a pre.sourceCode rule
+      sheets[i].deleteRule(j);
+      sheets[i].insertRule('pre.sourceCode{' + style + '}', j);
+    }
+  }
+})();
+</script>
+
+
+
+<style type="text/css">
+
+div.csl-bib-body { }
+div.csl-entry {
+clear: both;
+margin-bottom: 0em;
+}
+.hanging div.csl-entry {
+margin-left:2em;
+text-indent:-2em;
+}
+div.csl-left-margin {
+min-width:2em;
+float:left;
+}
+div.csl-right-inline {
+margin-left:2em;
+padding-left:1em;
+}
+div.csl-indent {
+margin-left: 2em;
+}
+</style>
+
+<style type="text/css">body {
+background-color: #fff;
+margin: 1em auto;
+max-width: 700px;
+overflow: visible;
+padding-left: 2em;
+padding-right: 2em;
+font-family: "Open Sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
+font-size: 14px;
+line-height: 1.35;
+}
+#TOC {
+clear: both;
+margin: 0 0 10px 10px;
+padding: 4px;
+width: 400px;
+border: 1px solid #CCCCCC;
+border-radius: 5px;
+background-color: #f6f6f6;
+font-size: 13px;
+line-height: 1.3;
+}
+#TOC .toctitle {
+font-weight: bold;
+font-size: 15px;
+margin-left: 5px;
+}
+#TOC ul {
+padding-left: 40px;
+margin-left: -1.5em;
+margin-top: 5px;
+margin-bottom: 5px;
+}
+#TOC ul ul {
+margin-left: -2em;
+}
+#TOC li {
+line-height: 16px;
+}
+table {
+margin: 1em auto;
+border-width: 1px;
+border-color: #DDDDDD;
+border-style: outset;
+border-collapse: collapse;
+}
+table th {
+border-width: 2px;
+padding: 5px;
+border-style: inset;
+}
+table td {
+border-width: 1px;
+border-style: inset;
+line-height: 18px;
+padding: 5px 5px;
+}
+table, table th, table td {
+border-left-style: none;
+border-right-style: none;
+}
+table thead, table tr.even {
+background-color: #f7f7f7;
+}
+p {
+margin: 0.5em 0;
+}
+blockquote {
+background-color: #f6f6f6;
+padding: 0.25em 0.75em;
+}
+hr {
+border-style: solid;
+border: none;
+border-top: 1px solid #777;
+margin: 28px 0;
+}
+dl {
+margin-left: 0;
+}
+dl dd {
+margin-bottom: 13px;
+margin-left: 13px;
+}
+dl dt {
+font-weight: bold;
+}
+ul {
+margin-top: 0;
+}
+ul li {
+list-style: circle outside;
+}
+ul ul {
+margin-bottom: 0;
+}
+pre, code {
+background-color: #f7f7f7;
+border-radius: 3px;
+color: #333;
+white-space: pre-wrap; 
+}
+pre {
+border-radius: 3px;
+margin: 5px 0px 10px 0px;
+padding: 10px;
+}
+pre:not([class]) {
+background-color: #f7f7f7;
+}
+code {
+font-family: Consolas, Monaco, 'Courier New', monospace;
+font-size: 85%;
+}
+p > code, li > code {
+padding: 2px 0px;
+}
+div.figure {
+text-align: center;
+}
+img {
+background-color: #FFFFFF;
+padding: 2px;
+border: 1px solid #DDDDDD;
+border-radius: 3px;
+border: 1px solid #CCCCCC;
+margin: 0 5px;
+}
+h1 {
+margin-top: 0;
+font-size: 35px;
+line-height: 40px;
+}
+h2 {
+border-bottom: 4px solid #f7f7f7;
+padding-top: 10px;
+padding-bottom: 2px;
+font-size: 145%;
+}
+h3 {
+border-bottom: 2px solid #f7f7f7;
+padding-top: 10px;
+font-size: 120%;
+}
+h4 {
+border-bottom: 1px solid #f7f7f7;
+margin-left: 8px;
+font-size: 105%;
+}
+h5, h6 {
+border-bottom: 1px solid #ccc;
+font-size: 105%;
+}
+a {
+color: #0033dd;
+text-decoration: none;
+}
+a:hover {
+color: #6666ff; }
+a:visited {
+color: #800080; }
+a:visited:hover {
+color: #BB00BB; }
+a[href^="http:"] {
+text-decoration: underline; }
+a[href^="https:"] {
+text-decoration: underline; }
+
+code > span.kw { color: #555; font-weight: bold; } 
+code > span.dt { color: #902000; } 
+code > span.dv { color: #40a070; } 
+code > span.bn { color: #d14; } 
+code > span.fl { color: #d14; } 
+code > span.ch { color: #d14; } 
+code > span.st { color: #d14; } 
+code > span.co { color: #888888; font-style: italic; } 
+code > span.ot { color: #007020; } 
+code > span.al { color: #ff0000; font-weight: bold; } 
+code > span.fu { color: #900; font-weight: bold; } 
+code > span.er { color: #a61717; background-color: #e3d2d2; } 
+</style>
+
+
+
+
+</head>
+
+<body>
+
+
+
+
+<h1 class="title toc-ignore">ipeval: an R package for validating
+predictions under interventions</h1>
+<h4 class="author">Jasper W.A. van Egeraat, Ruth Keogh, Nan van
+Geloven</h4>
+
+
+
+<div id="abstract" class="section level1">
+<h1>Abstract</h1>
+<p>We present the R package ipeval, which facilitates evaluation of the
+predictive performance of models that enable predictions to be generated
+under hypothetical intervention settings using observational data. The
+package currently supports binary outcomes and time-to-event outcomes
+under binary (point) interventions. It implements methods to assess
+counterfactual predictive performance using inverse probability of
+treatment weighting (IPTW).</p>
+</div>
+<div id="introduction" class="section level1">
+<h1>Introduction</h1>
+<p>Certain prediction models aim to estimate an individual’s risk under
+hypothetical intervention scenarios, where intervention can e.g. be a
+certain medical treatment but could also be a certain behavioral change
+or health policy. These are referred to as
+interventional/causal/counterfactual prediction models or models for
+prediction under interventions.<span class="citation"><sup>1</sup></span> For example, a model may estimate a
+patient’s risk if untreated, if undergoing surgery, or if initiating
+medication.<span class="citation"><sup>2–4</sup></span> Models may also
+facilitate risk predictions under several treatment options.<span class="citation"><sup>5</sup></span></p>
+<p>Because such predictions under interventions are often intended to
+inform medical decision-making, rigorous validation is essential. In
+standard prediction settings, validation involves comparing estimated
+risks with observed outcomes in a validation dataset. This approach is
+not directly applicable to predictions under interventions in
+observational data. Each individual typically receives only one
+intervention, and outcomes that they would have had under alternative
+interventions remain unobserved. These are referred to as counterfactual
+outcomes in causal inference terminology.<span class="citation"><sup>6</sup></span></p>
+<p>When models are used to guide treatment decisions, their performance
+must be evaluated under all relevant intervention options for each
+individual in the validation data, not only under the interventions that
+were actually observed.<span class="citation"><sup>1,7,8</sup></span>
+Because clinicians generally assign treatments based on patient
+characteristics, treatment groups may not be comparable due to
+confounding. Because of this, a model that accurately estimates the risk
+of a patient under treatment may not perform well estimating their
+counterfactual risk under no treatment, even if the model also performs
+well in the group of patients that were actually untreated.</p>
+<p>Evaluating performance of the predictions under only the observed
+treatments reflects predictive performance under the historical
+treatment assignment mechanism present in the observed data. If such
+models are used to inform treatment decisions in new patients, the
+treatment assignment mechanism may change, rendering conventional
+performance measures less relevant. In fact, a model that performs well
+under historical treatment assignment mechanism can lead to harmful
+decisions when applied to new patients.<span class="citation"><sup>9</sup></span></p>
+<p>The appropriate target is counterfactual predictive performance: the
+agreement between estimated risks under the specific intervention option
+of interest and the outcomes that would be observed if all individuals
+were assigned that intervention. For example, how well do estimated
+risks align with outcomes in a hypothetical scenario where all patients
+receive treatment? Despite its importance, a recent review indicates
+that this type of validation is rarely conducted.<span class="citation"><sup>10</sup></span> This package addresses this gap by
+providing tools to perform such evaluations for binary and time-to-event
+outcomes, based on the work of Keogh and Van Geloven (2024).<span class="citation"><sup>1</sup></span></p>
+</div>
+<div id="methods" class="section level1">
+<h1>Methods</h1>
+<p>The implementation uses the observed validation data to approximate a
+counterfactual dataset representing a population in which all
+individuals receive a specified treatment option. This is achieved via
+inverse probability of treatment weighting (IPTW). Each individual is
+weighted by the inverse of the probability of receiving their observed
+treatment conditional on confounders. This reweighting allows
+individuals who received a given treatment to represent similar
+individuals who did not receive this treatment. Validity of this
+approach relies on standard causal assumptions: conditional
+exchangeability, consistency, positivity, and correct specification of
+the treatment model. More details are given elsewhere.<span class="citation"><sup>1,6,7</sup></span></p>
+<p>Predictive performance under a given intervention is then evaluated
+by comparing estimated risks with observed outcomes in the weighted
+(pseudo-)population. The package supports the following performance
+metrics: area under the receiver operating characteristic curve (AUC),
+Brier score, observed-expected (O/E) ratio, and calibration plots.</p>
+</div>
+<div id="illustration" class="section level1">
+<h1>Illustration</h1>
+<p>Inputs required to the functions in this package include: (1) a
+validation data set in which the performance of an interventional
+prediction model is to be evaluated, and (2) models from which
+predictions can be made under a specified binary intervention for
+individuals in the validation data.</p>
+<p>To develop the interventional prediction model, we first simulate
+development data as in the DAG in Figure 1 for binary treatment <span class="math inline">\(A\)</span>, binary outcome <span class="math inline">\(Y\)</span>, continuous confounder <span class="math inline">\(L\)</span> and an additional predictor <span class="math inline">\(P\)</span>. Treatment assignment depends on <span class="math inline">\(L\)</span>, and treatment has a protective effect
+on the outcome (if <span class="math inline">\(A = 1\)</span> the
+probability of <span class="math inline">\(Y = 1\)</span> is lower than
+if <span class="math inline">\(A = 0\)</span>).</p>
+<div class="float">
+<img role="img" aria-label="Figure 1" src="data:image/png;base64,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" alt="Figure 1" />
+<div class="figcaption">Figure 1</div>
+</div>
+<div class="sourceCode" id="cb1"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" tabindex="-1"></a><span class="fu">library</span>(ipeval)</span>
+<span id="cb1-2"><a href="#cb1-2" tabindex="-1"></a></span>
+<span id="cb1-3"><a href="#cb1-3" tabindex="-1"></a>simulate_data <span class="ot">&lt;-</span> <span class="cf">function</span>(n, seed) {</span>
+<span id="cb1-4"><a href="#cb1-4" tabindex="-1"></a>  <span class="fu">set.seed</span>(seed)</span>
+<span id="cb1-5"><a href="#cb1-5" tabindex="-1"></a>  data <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">id =</span> <span class="dv">1</span><span class="sc">:</span>n)</span>
+<span id="cb1-6"><a href="#cb1-6" tabindex="-1"></a>  data<span class="sc">$</span>L <span class="ot">&lt;-</span> <span class="fu">rnorm</span>(n)</span>
+<span id="cb1-7"><a href="#cb1-7" tabindex="-1"></a>  data<span class="sc">$</span>A <span class="ot">&lt;-</span> <span class="fu">rbinom</span>(n, <span class="dv">1</span>, <span class="fu">plogis</span>(<span class="dv">2</span><span class="sc">*</span>data<span class="sc">$</span>L))</span>
+<span id="cb1-8"><a href="#cb1-8" tabindex="-1"></a>  data<span class="sc">$</span>P <span class="ot">&lt;-</span> <span class="fu">rnorm</span>(n)</span>
+<span id="cb1-9"><a href="#cb1-9" tabindex="-1"></a>  data<span class="sc">$</span>Y <span class="ot">&lt;-</span> <span class="fu">rbinom</span>(n, <span class="dv">1</span>, <span class="fu">plogis</span>(<span class="fl">0.5</span> <span class="sc">+</span> data<span class="sc">$</span>L <span class="sc">+</span> <span class="fl">1.25</span> <span class="sc">*</span> data<span class="sc">$</span>P <span class="sc">-</span> <span class="fl">0.9</span><span class="sc">*</span>data<span class="sc">$</span>A))</span>
+<span id="cb1-10"><a href="#cb1-10" tabindex="-1"></a>  data</span>
+<span id="cb1-11"><a href="#cb1-11" tabindex="-1"></a>}</span>
+<span id="cb1-12"><a href="#cb1-12" tabindex="-1"></a></span>
+<span id="cb1-13"><a href="#cb1-13" tabindex="-1"></a>df_dev <span class="ot">&lt;-</span> <span class="fu">simulate_data</span>(<span class="at">n =</span> <span class="dv">5000</span>, <span class="at">seed =</span> <span class="dv">1</span>)</span>
+<span id="cb1-14"><a href="#cb1-14" tabindex="-1"></a><span class="fu">head</span>(df_dev)</span>
+<span id="cb1-15"><a href="#cb1-15" tabindex="-1"></a><span class="co">#&gt;   id          L A          P Y</span></span>
+<span id="cb1-16"><a href="#cb1-16" tabindex="-1"></a><span class="co">#&gt; 1  1 -0.6264538 0 -0.7948034 0</span></span>
+<span id="cb1-17"><a href="#cb1-17" tabindex="-1"></a><span class="co">#&gt; 2  2  0.1836433 0  0.6060846 1</span></span>
+<span id="cb1-18"><a href="#cb1-18" tabindex="-1"></a><span class="co">#&gt; 3  3 -0.8356286 0 -1.0624674 0</span></span>
+<span id="cb1-19"><a href="#cb1-19" tabindex="-1"></a><span class="co">#&gt; 4  4  1.5952808 1  1.0192005 1</span></span>
+<span id="cb1-20"><a href="#cb1-20" tabindex="-1"></a><span class="co">#&gt; 5  5  0.3295078 1  0.1776102 0</span></span>
+<span id="cb1-21"><a href="#cb1-21" tabindex="-1"></a><span class="co">#&gt; 6  6 -0.8204684 0 -1.0309747 0</span></span></code></pre></div>
+<p>Suppose that the aim of our models are for informing whether patients
+should receive treatment or not, by providing estimates of what their
+risk would be if they were treated and what it would be if they were
+untreated. We create two prediction models using the development data,
+from which such predictions could be obtained. The ‘naive model’ and the
+‘causal model’ both include A and P as predictors for Y.</p>
+<p>The naive model ignores confounding by <span class="math inline">\(L\)</span>.</p>
+<div class="sourceCode" id="cb2"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb2-1"><a href="#cb2-1" tabindex="-1"></a><span class="co"># naive model, not accounting for confounding variable L</span></span>
+<span id="cb2-2"><a href="#cb2-2" tabindex="-1"></a>model_naive <span class="ot">&lt;-</span> <span class="fu">glm</span>(Y <span class="sc">~</span> A <span class="sc">+</span> P, <span class="st">&quot;binomial&quot;</span>, df_dev)</span>
+<span id="cb2-3"><a href="#cb2-3" tabindex="-1"></a><span class="fu">print</span>(<span class="fu">coefficients</span>(model_naive))</span>
+<span id="cb2-4"><a href="#cb2-4" tabindex="-1"></a><span class="co">#&gt; (Intercept)           A           P </span></span>
+<span id="cb2-5"><a href="#cb2-5" tabindex="-1"></a><span class="co">#&gt; -0.07755949  0.26229542  1.15054747</span></span></code></pre></div>
+<p>The causal model controls for the confounding by L through inverse
+probability weights:</p>
+<div class="sourceCode" id="cb3"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb3-1"><a href="#cb3-1" tabindex="-1"></a><span class="co"># causal model, accounting for L by IPTW</span></span>
+<span id="cb3-2"><a href="#cb3-2" tabindex="-1"></a>trt_model <span class="ot">&lt;-</span> <span class="fu">glm</span>(A <span class="sc">~</span> L, <span class="st">&quot;binomial&quot;</span>, df_dev)</span>
+<span id="cb3-3"><a href="#cb3-3" tabindex="-1"></a>propensity_score <span class="ot">&lt;-</span> <span class="fu">predict</span>(trt_model, <span class="at">type =</span> <span class="st">&quot;response&quot;</span>)</span>
+<span id="cb3-4"><a href="#cb3-4" tabindex="-1"></a>iptw <span class="ot">&lt;-</span> <span class="dv">1</span> <span class="sc">/</span> <span class="fu">ifelse</span>(df_dev<span class="sc">$</span>A <span class="sc">==</span> <span class="dv">1</span>, propensity_score, <span class="dv">1</span> <span class="sc">-</span> propensity_score)</span>
+<span id="cb3-5"><a href="#cb3-5" tabindex="-1"></a></span>
+<span id="cb3-6"><a href="#cb3-6" tabindex="-1"></a>model_causal <span class="ot">&lt;-</span> <span class="fu">glm</span>(Y <span class="sc">~</span> A <span class="sc">+</span> P, <span class="st">&quot;binomial&quot;</span>, df_dev, <span class="at">weights =</span> iptw)</span>
+<span id="cb3-7"><a href="#cb3-7" tabindex="-1"></a><span class="fu">print</span>(<span class="fu">coefficients</span>(model_causal))</span>
+<span id="cb3-8"><a href="#cb3-8" tabindex="-1"></a><span class="co">#&gt; (Intercept)           A           P </span></span>
+<span id="cb3-9"><a href="#cb3-9" tabindex="-1"></a><span class="co">#&gt;   0.4936374  -0.7629892   1.1213506</span></span></code></pre></div>
+<p>The naive and causal models can generate predictions under treatment
+(setting <span class="math inline">\(A\)</span> to 1) and predictions
+under no treatment (<span class="math inline">\(A\)</span> to 0), given
+values of the predictors <span class="math inline">\(P\)</span>. The
+estimated coefficient for <span class="math inline">\(A\)</span> of the
+naive model is positive due to confounding. This arises because
+individuals with high values of <span class="math inline">\(L\)</span>
+are more likely to receive treatment. Although treatment reduces risk,
+these individuals typically remain at higher risk than untreated
+individuals because <span class="math inline">\(L\)</span> also directly
+increases the outcome risk. As a result, the naive model captures
+associations induced by the treatment assignment mechanism rather than
+the underlying causal effect. As a consequence, the risk under treatment
+is estimated to be higher than under no treatment, implying that this
+model would recommend withholding treatment for all patients.</p>
+<p>The causal model correctly infers that treatment benefits patients.
+Note that the ‘true’ effect of A was generated within a model that also
+conditions on L. Due to non-collapsibility, the estimated coefficient is
+not expected to coincide with the effect used in the data-generating
+mechanism.</p>
+<p>We next assess the performance of both models in an external
+validation dataset, which may in general differ in its underlying
+data-generating mechanism. In this illustrative example, the validation
+data are generated using the same process.</p>
+<div class="sourceCode" id="cb4"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb4-1"><a href="#cb4-1" tabindex="-1"></a>df_val <span class="ot">&lt;-</span> <span class="fu">simulate_data</span>(<span class="at">n =</span> <span class="dv">10000</span>, <span class="at">seed =</span> <span class="dv">2</span>)</span>
+<span id="cb4-2"><a href="#cb4-2" tabindex="-1"></a><span class="fu">head</span>(df_val)</span>
+<span id="cb4-3"><a href="#cb4-3" tabindex="-1"></a><span class="co">#&gt;   id           L A          P Y</span></span>
+<span id="cb4-4"><a href="#cb4-4" tabindex="-1"></a><span class="co">#&gt; 1  1 -0.89691455 1 -0.8206868 0</span></span>
+<span id="cb4-5"><a href="#cb4-5" tabindex="-1"></a><span class="co">#&gt; 2  2  0.18484918 0  0.1662410 1</span></span>
+<span id="cb4-6"><a href="#cb4-6" tabindex="-1"></a><span class="co">#&gt; 3  3  1.58784533 1  0.1747081 0</span></span>
+<span id="cb4-7"><a href="#cb4-7" tabindex="-1"></a><span class="co">#&gt; 4  4 -1.13037567 0  1.0416555 0</span></span>
+<span id="cb4-8"><a href="#cb4-8" tabindex="-1"></a><span class="co">#&gt; 5  5 -0.08025176 1 -0.1434224 0</span></span>
+<span id="cb4-9"><a href="#cb4-9" tabindex="-1"></a><span class="co">#&gt; 6  6  0.13242028 0  1.2078019 1</span></span></code></pre></div>
+<p>In traditional validation studies, it is common to leave the data as
+it is, and compute the performance metrics on this observed dataset,
+where some patients were treated and others were not, and treatment
+assignment is dependent on confounders.</p>
+<div class="sourceCode" id="cb5"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb5-1"><a href="#cb5-1" tabindex="-1"></a><span class="fu">observed_score</span>(</span>
+<span id="cb5-2"><a href="#cb5-2" tabindex="-1"></a>  <span class="at">object =</span> <span class="fu">list</span>(</span>
+<span id="cb5-3"><a href="#cb5-3" tabindex="-1"></a>    <span class="st">&quot;naive&quot;</span> <span class="ot">=</span> model_naive,</span>
+<span id="cb5-4"><a href="#cb5-4" tabindex="-1"></a>    <span class="st">&quot;causal&quot;</span> <span class="ot">=</span> model_causal</span>
+<span id="cb5-5"><a href="#cb5-5" tabindex="-1"></a>  ),</span>
+<span id="cb5-6"><a href="#cb5-6" tabindex="-1"></a>  <span class="at">data =</span> df_val,</span>
+<span id="cb5-7"><a href="#cb5-7" tabindex="-1"></a>  <span class="at">outcome =</span> Y,</span>
+<span id="cb5-8"><a href="#cb5-8" tabindex="-1"></a>  <span class="at">metrics =</span> <span class="fu">c</span>(<span class="st">&quot;auc&quot;</span>, <span class="st">&quot;brier&quot;</span>, <span class="st">&quot;oeratio&quot;</span>)</span>
+<span id="cb5-9"><a href="#cb5-9" tabindex="-1"></a>)</span>
+<span id="cb5-10"><a href="#cb5-10" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb5-11"><a href="#cb5-11" tabindex="-1"></a><span class="co">#&gt;   model   auc brier oeratio</span></span>
+<span id="cb5-12"><a href="#cb5-12" tabindex="-1"></a><span class="co">#&gt;   naive 0.764 0.197   0.997</span></span>
+<span id="cb5-13"><a href="#cb5-13" tabindex="-1"></a><span class="co">#&gt;  causal 0.739 0.208   0.977</span></span></code></pre></div>
+<p>Under this evaluation, the naive model appears to outperform the
+causal model. However, these performance measures quantify the
+performance of the models under the treatment assignment strategy
+present in the evaluation data. It quantifies a mixture of performance
+of the estimated risk under treatment of patients that were treated, and
+of performance of the estimated risk under no treatment of patients that
+were not treated. It does not assess the performance of risks under
+treatment of patients that were not treated and vice versa. If these
+models were to be used for decision-making, the treatment assignment
+mechanism would change, and these performance estimates would no longer
+be relevant.</p>
+<p>What we really seek to evaluate is whether both untreated risk and
+treated risk are accurate compared to the outcomes all patients would
+get if they were to be untreated and treated, respectively. Thus, the
+question that we would like to have answered is the following:</p>
+<p>How well does our prediction model perform if we were to treat
+nobody? And if we were to treat everybody?</p>
+<p>The ipeval package aims to provide tools to answer questions like
+these. The main function <code>ip_score()</code> can be used for this.
+This function estimates several predictive performance measures in a
+validation dataset, printing by default the assumptions required for
+valid inference.</p>
+<p>Comparing the risk under no treatment to the counterfactual outcomes
+under no treatment:</p>
+<div class="sourceCode" id="cb6"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb6-1"><a href="#cb6-1" tabindex="-1"></a><span class="fu">ip_score</span>(</span>
+<span id="cb6-2"><a href="#cb6-2" tabindex="-1"></a>  <span class="at">object =</span> <span class="fu">list</span>(</span>
+<span id="cb6-3"><a href="#cb6-3" tabindex="-1"></a>    <span class="st">&quot;naive&quot;</span> <span class="ot">=</span> model_naive,</span>
+<span id="cb6-4"><a href="#cb6-4" tabindex="-1"></a>    <span class="st">&quot;causal&quot;</span> <span class="ot">=</span> model_causal</span>
+<span id="cb6-5"><a href="#cb6-5" tabindex="-1"></a>  ),</span>
+<span id="cb6-6"><a href="#cb6-6" tabindex="-1"></a>  <span class="at">data =</span> df_val, </span>
+<span id="cb6-7"><a href="#cb6-7" tabindex="-1"></a>  <span class="at">outcome =</span> Y,</span>
+<span id="cb6-8"><a href="#cb6-8" tabindex="-1"></a>  <span class="at">treatment_formula =</span> A <span class="sc">~</span> L, </span>
+<span id="cb6-9"><a href="#cb6-9" tabindex="-1"></a>  <span class="at">treatment_of_interest =</span> <span class="dv">0</span>,</span>
+<span id="cb6-10"><a href="#cb6-10" tabindex="-1"></a>  <span class="at">null_model =</span> <span class="cn">FALSE</span></span>
+<span id="cb6-11"><a href="#cb6-11" tabindex="-1"></a>)</span>
+<span id="cb6-12"><a href="#cb6-12" tabindex="-1"></a><span class="co">#&gt; Estimation of the performance of the prediction model in a</span></span>
+<span id="cb6-13"><a href="#cb6-13" tabindex="-1"></a><span class="co">#&gt;  counterfactual (CF) dataset where everyone&#39;s treatment A was set to 0.</span></span>
+<span id="cb6-14"><a href="#cb6-14" tabindex="-1"></a><span class="co">#&gt; The following assumptions must be satisfied for correct inference:</span></span>
+<span id="cb6-15"><a href="#cb6-15" tabindex="-1"></a><span class="co">#&gt; - Conditional exchangeability requires that the inverse probability of</span></span>
+<span id="cb6-16"><a href="#cb6-16" tabindex="-1"></a><span class="co">#&gt;  treatment weights are sufficient to adjust for confounding between</span></span>
+<span id="cb6-17"><a href="#cb6-17" tabindex="-1"></a><span class="co">#&gt;  treatment and outcome.</span></span>
+<span id="cb6-18"><a href="#cb6-18" tabindex="-1"></a><span class="co">#&gt; - Conditional positivity (assess $ipt$weights for outliers)</span></span>
+<span id="cb6-19"><a href="#cb6-19" tabindex="-1"></a><span class="co">#&gt; - Consistency (including no interference)</span></span>
+<span id="cb6-20"><a href="#cb6-20" tabindex="-1"></a><span class="co">#&gt; - Correctly specified propensity model. Estimated treatment model is</span></span>
+<span id="cb6-21"><a href="#cb6-21" tabindex="-1"></a><span class="co">#&gt;  logit(A) = 0.01 + 2.01*L. See also $ipt$model</span></span>
+<span id="cb6-22"><a href="#cb6-22" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb6-23"><a href="#cb6-23" tabindex="-1"></a><span class="co">#&gt;   model   auc brier oeratio</span></span>
+<span id="cb6-24"><a href="#cb6-24" tabindex="-1"></a><span class="co">#&gt;   naive 0.755 0.208    1.25</span></span>
+<span id="cb6-25"><a href="#cb6-25" tabindex="-1"></a><span class="co">#&gt;  causal 0.755 0.194    1.01</span></span></code></pre></div>
+<p><img role="img" src="data:image/png;base64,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" /><!-- --></p>
+<p>And, similarly, comparing the risk under treatment to the
+corresponding counterfactual outcome (this time not printing the
+assumptions):</p>
+<div class="sourceCode" id="cb7"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb7-1"><a href="#cb7-1" tabindex="-1"></a><span class="fu">ip_score</span>(</span>
+<span id="cb7-2"><a href="#cb7-2" tabindex="-1"></a>  <span class="at">object =</span> <span class="fu">list</span>(</span>
+<span id="cb7-3"><a href="#cb7-3" tabindex="-1"></a>    <span class="st">&quot;naive&quot;</span> <span class="ot">=</span> model_naive,</span>
+<span id="cb7-4"><a href="#cb7-4" tabindex="-1"></a>    <span class="st">&quot;causal&quot;</span> <span class="ot">=</span> model_causal</span>
+<span id="cb7-5"><a href="#cb7-5" tabindex="-1"></a>  ),</span>
+<span id="cb7-6"><a href="#cb7-6" tabindex="-1"></a>  <span class="at">data =</span> df_val, </span>
+<span id="cb7-7"><a href="#cb7-7" tabindex="-1"></a>  <span class="at">outcome =</span> Y,</span>
+<span id="cb7-8"><a href="#cb7-8" tabindex="-1"></a>  <span class="at">treatment_formula =</span> A <span class="sc">~</span> L, </span>
+<span id="cb7-9"><a href="#cb7-9" tabindex="-1"></a>  <span class="at">treatment_of_interest =</span> <span class="dv">1</span>,</span>
+<span id="cb7-10"><a href="#cb7-10" tabindex="-1"></a>  <span class="at">null_model =</span> <span class="cn">FALSE</span>,</span>
+<span id="cb7-11"><a href="#cb7-11" tabindex="-1"></a>  <span class="at">quiet =</span> <span class="cn">TRUE</span></span>
+<span id="cb7-12"><a href="#cb7-12" tabindex="-1"></a>)</span>
+<span id="cb7-13"><a href="#cb7-13" tabindex="-1"></a><span class="co">#&gt; </span></span>
+<span id="cb7-14"><a href="#cb7-14" tabindex="-1"></a><span class="co">#&gt;   model  auc brier oeratio</span></span>
+<span id="cb7-15"><a href="#cb7-15" tabindex="-1"></a><span class="co">#&gt;   naive 0.76 0.208   0.806</span></span>
+<span id="cb7-16"><a href="#cb7-16" tabindex="-1"></a><span class="co">#&gt;  causal 0.76 0.196   0.967</span></span></code></pre></div>
+<p><img role="img" src="data:image/png;base64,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" /><!-- --></p>
+<p>From these performance metrics it can be seen that for both treatment
+options, the causal model outperforms the naive model in predicting the
+counterfactual outcome that we would observe if we were to set every
+patients treatment to the corresponding treatment.</p>
+<p>Other functions of the package include support for stabilized
+ipt-weights and bootstrapping for confidence intervals. Survival models
+such as Cox models can also be validated on right censored survival
+data.</p>
+</div>
+<div id="discussion" class="section level1">
+<h1>Discussion</h1>
+<p>In standard validation, the naive prediction model appeared to
+perform better, while the causal model demonstrated superior performance
+when evaluated under counterfactual scenarios. Relying solely on
+standard validation could lead to the erroneous conclusion that the
+naive model is preferable for decision support. According to the naive
+model, nobody should receive treatment, as it predicts higher risk under
+treatment (setting <span class="math inline">\(a\)</span> to 1) than
+under no treatment (setting a to 0).</p>
+<p>This example highlights a fundamental issue: a model that performs
+well in predicting observed outcomes may not provide accurate
+predictions under alternative, hypothetical treatment strategies.
+Consequently, validation based solely on observed data may not reflect
+the model’s performance in the intended decision-making context.
+Counterfactual validation addresses this limitation by aligning the
+evaluation with the decision context. The counterfactual performance
+assessment indicates that the causal model is superior to the naive
+model when used for treatment decision making.</p>
+<p>It should be noted that counterfactual performance estimation remains
+dependent on causal assumptions. Violations, such as unmeasured
+confounding or model misspecification, may lead to biased
+estimates.<span class="citation"><sup>1,6</sup></span></p>
+</div>
+<div id="future-directions" class="section level1">
+<h1>Future directions</h1>
+<p>Many prediction models intended for decision support are currently
+not validated within a counterfactual framework. By providing accessible
+implementations of these methods, ipeval aims to facilitate more
+appropriate validation practices. Future developments will focus on
+extending the package to longitudinal treatment strategies where
+time-dependent confounding arises, and to settings involving competing
+risks.</p>
+</div>
+<div id="references" class="section level1 unnumbered">
+<h1 class="unnumbered">References</h1>
+<div id="refs" class="references csl-bib-body" entry-spacing="0" line-spacing="2">
+<div id="ref-keoghPredictionInterventionsEvaluation2024" class="csl-entry">
+<div class="csl-left-margin">1. </div><div class="csl-right-inline">Keogh, R. H. &amp; Van Geloven, N. <a href="https://doi.org/10.1097/EDE.0000000000001713">Prediction
+<span>Under Interventions</span>: <span>Evaluation</span> of
+<span>Counterfactual Performance Using Longitudinal Observational
+Data</span></a>. <em>Epidemiology (Cambridge, Mass.)</em>
+<strong>35</strong>, 329–339 (2024).</div>
+</div>
+<div id="ref-score2workinggroupandesccardiovascularriskcollaborationSCORE2RiskPrediction2021" class="csl-entry">
+<div class="csl-left-margin">2. </div><div class="csl-right-inline">SCORE2 working group and ESC Cardiovascular
+risk collaboration. <a href="https://doi.org/10.1093/eurheartj/ehab309"><span>SCORE2</span>
+risk prediction algorithms: New models to estimate 10-year risk of
+cardiovascular disease in <span>Europe</span></a>. <em>European Heart
+Journal</em> <strong>42</strong>, 2439–2454 (2021).</div>
+</div>
+<div id="ref-nashefEuroSCOREII2012" class="csl-entry">
+<div class="csl-left-margin">3. </div><div class="csl-right-inline">Nashef, S. A. M. <em>et al.</em> <a href="https://doi.org/10.1093/ejcts/ezs043"><span>EuroSCORE
+II</span></a>. <em>European Journal of Cardio-Thoracic Surgery: Official
+Journal of the European Association for Cardio-Thoracic Surgery</em>
+<strong>41</strong>, 734-744; discussion 744-745 (2012).</div>
+</div>
+<div id="ref-obrienORBITBleedingScore2015" class="csl-entry">
+<div class="csl-left-margin">4. </div><div class="csl-right-inline">O’Brien, E. C. <em>et al.</em> <a href="https://doi.org/10.1093/eurheartj/ehv476">The <span>ORBIT</span>
+bleeding score: A simple bedside score to assess bleeding risk in atrial
+fibrillation</a>. <em>European Heart Journal</em> <strong>36</strong>,
+3258–3264 (2015).</div>
+</div>
+<div id="ref-hagemanEstimationRecurrentAtherosclerotic2022" class="csl-entry">
+<div class="csl-left-margin">5. </div><div class="csl-right-inline">Hageman, S. H. J. <em>et al.</em> <a href="https://doi.org/10.1093/eurheartj/ehac056">Estimation of recurrent
+atherosclerotic cardiovascular event risk in patients with established
+cardiovascular disease: The updated <span>SMART2</span> algorithm</a>.
+<em>European Heart Journal</em> <strong>43</strong>, 1715–1727
+(2022).</div>
+</div>
+<div id="ref-hernanCausalInferenceWhat" class="csl-entry">
+<div class="csl-left-margin">6. </div><div class="csl-right-inline">Hernan, M. A. &amp; Robins, J. M. <em>Causal
+<span>Inference</span>: <span>What If</span></em>. (Chapman &amp;
+Hall/CRC, Boca Raton, 2020).</div>
+</div>
+<div id="ref-boyerEstimatingEvaluatingCounterfactual2025b" class="csl-entry">
+<div class="csl-left-margin">7. </div><div class="csl-right-inline">Boyer, C. B., Dahabreh, I. J. &amp;
+Steingrimsson, J. A. <a href="https://doi.org/10.1002/sim.70287">Estimating and <span>Evaluating
+Counterfactual Prediction Models</span></a>. <em>Statistics in
+Medicine</em> <strong>44</strong>, e70287 (2025).</div>
+</div>
+<div id="ref-pajouheshniaAccountingTreatmentUse2017" class="csl-entry">
+<div class="csl-left-margin">8. </div><div class="csl-right-inline">Pajouheshnia, R., Peelen, L. M., Moons, K. G.
+M., Reitsma, J. B. &amp; Groenwold, R. H. H. <a href="https://doi.org/10.1186/s12874-017-0375-8">Accounting for
+treatment use when validating a prognostic model: A simulation
+study</a>. <em>BMC Med Res Methodol</em> <strong>17</strong>, 103
+(2017).</div>
+</div>
+<div id="ref-amsterdamWhenAccuratePrediction2025" class="csl-entry">
+<div class="csl-left-margin">9. </div><div class="csl-right-inline">Amsterdam, W. A. C. van, Geloven, N. van,
+Krijthe, J. H., Ranganath, R. &amp; Cinà, G. <a href="https://doi.org/10.1016/j.patter.2025.101229">When accurate
+prediction models yield harmful self-fulfilling prophecies</a>.
+<em>Patterns</em> <strong>6</strong>, 101229 (2025).</div>
+</div>
+<div id="ref-linScopingReviewCausal2021" class="csl-entry">
+<div class="csl-left-margin">10. </div><div class="csl-right-inline">Lin, L., Sperrin, M., Jenkins, D. A., Martin,
+G. P. &amp; Peek, N. <a href="https://doi.org/10.1186/s41512-021-00092-9">A scoping review of
+causal methods enabling predictions under hypothetical
+interventions</a>. <em>Diagnostic and Prognostic Research</em>
+<strong>5</strong>, 3 (2021).</div>
+</div>
+</div>
+</div>
+
+
+
+<!-- code folding -->
+
+
+<!-- dynamically load mathjax for compatibility with self-contained -->
+<script>
+  (function () {
+    var script = document.createElement("script");
+    script.type = "text/javascript";
+    script.src  = "https://mathjax.rstudio.com/latest/MathJax.js?config=TeX-AMS-MML_HTMLorMML";
+    document.getElementsByTagName("head")[0].appendChild(script);
+  })();
+</script>
+
+</body>
+</html>

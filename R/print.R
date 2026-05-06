@@ -1,0 +1,175 @@
+# pretty print, respecting output width, adding \n at the end
+pp <- function(...) {
+  txt <- paste0(c(...), collapse = "")
+  cat(paste0(strwrap(txt), "\n"))
+}
+
+
+#' @export
+print.ip_score <- function(x, ...) {
+  if (x$quiet != TRUE) {
+    assumptions(x)
+  }
+  numeric_metrics <- x$metrics[!grepl("^calplot", x$metrics)]
+
+  if (x$bootstrap_iterations != 0) {
+    for (metric in numeric_metrics) {
+      cat("\n", metric, "\n\n", sep = "")
+      tab <- data.frame(model = names(x$predictions))
+      tab[[metric]] <- x$score[[metric]]
+      tab$lower <- sapply(x$bootstrap$results[[metric]], function(x) x[[1]])
+      tab$upper <- sapply(x$bootstrap$results[[metric]], function(x) x[[2]])
+      print(tab, digits = 3, row.names = FALSE)
+    }
+  } else {
+    cat("\n")
+    tab <- data.frame(model = names(x$predictions))
+    for (metric in numeric_metrics) {
+      tab[[metric]] <- x$score[[metric]]
+    }
+    print(tab, digits = 3, row.names = FALSE)
+  }
+
+  if (any(grepl("calplot", x$metrics))) {
+    plot(x, ...)
+  }
+}
+
+#' @export
+plot.ip_score <- function(x, ...) {
+  # this plotting function should ideally be more customizable,
+  # i.e. show/hide legend, colors, xlim, ylim, ....
+
+  models <- names(x$predictions)
+
+  plot(1, type = "n",
+       xlim = c(0, 1), ylim = c(0, 1),
+       asp = 1,
+       xlab = "Predicted", ylab = "Observed")
+  graphics::title(
+    main = "Counterfactual calibration plot",
+    sub = paste0("Calibration plot had everyone followed treatment option ", x$treatment_of_interest),
+    col.sub = "#404040",
+    cex.sub = 0.8
+  )
+  graphics::abline(0, 1, col = "black")
+  colors <- grDevices::adjustcolor(
+    rep(grDevices::palette()[-1], length.out = length(models)),
+    alpha.f = 0.8
+  )
+
+  for (i in seq_along(models)) {
+    graphics::lines(
+      x = x$score$calplot[["pred", models[i]]],
+      y = x$score$calplot[["obs", models[i]]],
+      type = "o",
+      col = colors[i],
+      lw = 2
+    )
+  }
+  graphics::legend("topleft",
+         legend = models,
+         col    = colors,
+         lty    = 1,
+         lwd    = 1,
+         pch    = 1,
+         bty    = "n")
+  if (x$bootstrap_iterations > 0) {
+    for (m in models) {
+      plot(1, type = "n",
+           xlim = c(0, 1), ylim = c(0, 1),
+           xlab = "Predicted", ylab = "Observed",
+           asp = 1)
+      graphics::title(
+        main = paste0("Counterfactual calibration plot for ", m),
+        sub = paste0("Calibration plot had everyone followed treatment option ", x$treatment_of_interest),
+        col.sub = "#404040",
+        cex.sub = 0.8
+      )
+      for (i in 1:x$bootstrap_iterations) {
+        graphics::lines(
+          x = x$bootstrap$raw$calplot[[m]][[i]]$pred,
+          y = x$bootstrap$raw$calplot[[m]][[i]]$obs,
+          type = "o",
+          col = "darkgrey"
+        )
+      }
+      graphics::abline(0, 1, col = "black")
+      graphics::lines(
+        x = x$score$calplot[["pred", m]],
+        y = x$score$calplot[["obs", m]],
+        type = "o",
+        col = "blue", lw = 2,
+      )
+      graphics::legend("topleft",
+             legend = c("bootstrap iteration", "original (CF) data"),
+             col    = c("darkgrey", "blue"),
+             lty    = 1,
+             lwd    = c(1,2),
+             pch    = c(1,1),
+             bty    = "n")
+    }
+  }
+
+}
+
+
+assumptions <- function(x) {
+
+  pp("Estimation of the performance of the prediction model in a counterfactual
+     (CF) dataset where everyone's treatment ", x$treatment_column,
+     " was set to ", x$treatment_of_interest, ".")
+
+  pp("The following assumptions must be satisfied for correct inference:")
+
+  pp(" - Conditional exchangeability requires that the inverse probability of
+  treatment weights are sufficient to adjust for confounding between treatment
+     and outcome.")
+
+  pp("- Conditional positivity (assess $ipt$weights for outliers)")
+
+  pp("- Consistency (including no interference)")
+
+  if (x$ipt$method == "binomial glm") {
+    pp("- Correctly specified propensity model. Estimated treatment model is ",
+       print_model(x$ipt$model), ". See also $ipt$model")
+  } else {
+    pp("- Correct IPT-weights (as manually specified)")
+  }
+
+  if (x$outcome_type == "survival") {
+    switch(x$ipc$method,
+    KM = pp("- Non-informative censoring. See also $ipc"),
+    cox = pp(" - Correctly specified censoring model. Estimated censoring
+      distribution is ", print_censor_model(x$ipc$model), ". See also $ipc"),
+    pp("- Correct IPC-weights (as manually specified)")
+    )
+  }
+}
+
+
+print_model <- function(model) {
+  link <- model$family$link
+  lhs_var <- model$formula[[2]]
+
+  lhs <- paste0(link, "(", lhs_var, ")")
+
+  var_names <- names(model$coefficients)
+
+  coef <- round(unname(model$coefficients), 2)
+
+  rhs <- paste(coef, var_names, sep = "*", collapse = " + ")
+  rhs <- gsub("*(Intercept)", "", rhs, fixed = TRUE)
+  rhs <- gsub("+ -", "- ", rhs, fixed = TRUE)
+
+  formula <- paste(lhs, rhs, sep = " = ")
+  formula
+}
+
+print_censor_model <- function(cox) {
+
+  var_names <- names(cox$coefficients)
+  coef <- round(unname(cox$coefficients), 2)
+  LP <- paste(coef, var_names, sep = "*", collapse = " + ")
+  paste0("P(C > t) = C_0(t)^exp(", LP, ")")
+}
