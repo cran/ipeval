@@ -1,92 +1,162 @@
-#' Counterfactual validation score
+#' Interventional prediction score
 #'
-#' Estimates the predictive performance of predictions under interventions, by
-#' forming a weighted pseudopopulation in which every subject was assigned the
-#' treatment of interest.
+#' Estimates the performance of predictions of binary or time-to-event outcomes
+#' under baseline interventions, by reweighting the data to form a
+#' pseudo-population in which every subject was assigned the treatment level of
+#' interest.
 #'
-#' When supplying a glm or coxph model, the model should be able to estimate
-#' risks under the intervention of interest. This could be done in two ways: the
-#' model does not have a treatment covariate, and always estimates the risk
-#' under intervention of interest. Alternatively, the model has a covariate for
-#' treatment. This function then automatically estimates the risk under the
-#' treatment of interest for all subjects, even if they were assigned
-#' alternative treatment.
+#' When supplying a glm or coxph model as object, the function will try to
+#' estimate risks from the model under the treatment level of interest for all
+#' subjects in data. If the model does not have the treatment as covariate, it
+#' is assumed it already estimates the risk under the treatment level of
+#' interest (e.g. because the model was fitted in a population all receiving the
+#' treatment level of interest). Alternatively, if the model includes the
+#' treatment as covariate, the function estimates the risk under the treatment
+#' level of interest for all subjects in data, even if they were assigned an
+#' alternative treatment level.
 #'
-#' All performance metrics are computed on the weighted population in which
-#' every subject was counterfactually assigned treatment of interest. \code{auc}
-#' is area under the (ROC) curve. Brier score is defined as \code{1 / sum(iptw)
-#' sum(predictions_i - outcome_i)^2}. Scaled brier score is also available
-#' (\code{metrics = "scaled_brier"}). For the O/E ratio, the numerator
-#' (observed) is the weighted fraction of events in the pseudopopulation, and
-#' the denominator (expected) is the unweighted mean of risk estimates of the
-#' original unweighted population. The \code{calplot} option generates a
-#' calibration plot, with default 8 knots. More/less knots can be specified by
-#' appending calplot with a number indicating the number of knots, e.g.
-#' \code{metrics = calplot10} for 10 knots.
+#' All performance metrics are computed on the weighted population mimicking the
+#' hypothetical situation where every subject’s treatment level was set to the
+#' treatment level of interest (and where nobody was censored before
+#' time_horizon). "auc" is area under the (ROC) curve. "brier" is Brier score,
+#' ranging from 0 to 1. Scaled brier score is also available (metrics =
+#' "scaled_brier"), which expresses the Brier score relative to the null model.
+#' For the O/E ratio, the numerator (observed) is the (weighted) fraction of
+#' 'observed' events in the pseudo-population, and the denominator (expected) is
+#' the (unweighted) mean of risk estimates for all subjects in data. The calplot
+#' option generates a calibration plot, with default 8 subgroups. More/less
+#' subgroups can be specified by appending “calplot” with a number indicating
+#' the number of subgroups, e.g. metrics = "calplot10" for 10 subgroups.
 #'
-#' Stabilized IPT-weigths are computed by estimating a null model for treatment.
-#' E.g. weights are \code{P(A = a) / P(A = a | L = l)}, if the given
-#' treatment_formula is \code{A ~ L}.
+#' The null model estimates are obtained as the weighted mean outcome in the
+#' subset observed with the treatment level of interest (and not censored before
+#' time_horizon). For time-to-event data, this null prediction could also be
+#' computed using a weighted Kaplan-Meier estimator, which would be more
+#' efficient, but computationally slower.
 #'
-#' @param object One of the following three options to be validated:
+#' The censoring distribution is estimated with a Kaplan-Meier estimator
+#' implemented using `prodlim::prodlim(..., reverse = TRUE)`. This correctly
+#' estimates the censoring distribution when there are ties between event and
+#' censoring times.  When using a Cox model to estimate the censoring
+#' distribution, the event indicator is reversed. This does not preserve the
+#' usual tie-handling convention: in standard survival analysis, censoring is
+#' assumed to occur after events at the same time point, but after reversing the
+#' indicator the opposite ordering is assumed. A possible workaround is to add a
+#' small positive offset (`epsilon`) to all censoring times before fitting the
+#' censoring model.
+#'
+#' When supplying time-to-event data in which some subjects have follow-up
+#' beyond the specified time horizon, the full follow-up time is used when
+#' estimating the censoring distribution, rather than truncating follow-up at
+#' the prediction horizon. This does not affect the IPCW when the censoring
+#' distribution is estimated using the Kaplan-Meier estimator, but it can
+#' affect the IPCW when using a Cox model. If the censoring model should be
+#' estimated using information only up to the prediction horizon, the user must
+#' administratively censor subjects at the prediction horizon before supplying
+#' the data to `ip_score()`.
+#'
+#' Bootstrapping is not possible when manually specifying the IPTW/IPCW as
+#' numeric vectors. If specifying a user-defined function that computes the
+#' IPTW/IPCW given data, it is possible. The given function will be called on
+#' each bootstrapped dataset and resulting metrics are used to compute the 95\%
+#' CIs with the percentile method. More advanced techniques, such as
+#' thresholding extreme IP weights, can be implemented through user-defined
+#' weight function. The censoring weight returned by this function should be the
+#' 1 / probability of remaining uncensored till the time_horizon, or till a
+#' subject's event time, whichever happens first. For subjects who are censored
+#' before the time_horizon, the ipcw can be left at NA.
+#'
+#' @param object One of the following three options can be used to input the
+#'   predictions to be evaluated:
 #' \itemize{
-#'   \item a numeric vector, corresponding to risk predictions under
-#'   intervention of interest.
-#'   \item a glm or coxph model, capable of estimating risks under intervention
-#'   of interest. See details.
+#'   \item a numeric vector, corresponding to the risk estimates under evaluation
+#'   \item a glm or coxph model, from which the predictions under evaluation can
+#'   be derived. See details.
 #'   \item a (named) list, with one or more of the previous 2 options, for
-#'   validating and comparing multiple models at once.
+#'   evaluating and comparing multiple prediction vectors/models at once.
 #' }
 #' @param data A data.frame containing the observed outcome, assigned treatment,
-#'   and necessary confounders for the validation of object.
-#' @param outcome The outcome, to be evaluated within data. This could either be
-#'   the name of a numeric/logical column in data, or a Surv object for
+#'   and necessary adjustment variables (confounders) for the evaluation of
+#'   object.
+#' @param outcome The outcome of interest within data. This could either be the
+#'   name of a single numeric/logical column in data, or a Surv object for
 #'   time-to-event data, e.g. Surv(time, status), if time and status are columns
 #'   in data.
-#' @param treatment_formula A formula which identifies the treatment (left hand
-#'   side) and the confounders (right hand side) in the data. E.g. A ~ L. The
-#'   confounders are used to estimate the inverse probability of treatment
-#'   weights (IPTW) model. The IPTW can also be specified themselves using the
-#'   iptw argument, in which case the right hand side of this formula is
-#'   ignored.
-#' @param treatment_of_interest A treatment level for which the counterfactual
-#'   perormance measures should be evaluated.
-#' @param metrics A character vector specifying which performance metrics to be
-#'   computed. Options are c("auc", "brier", "oeratio", "calplot"). See details.
+#' @param treatment_formula A formula which indicates the treatment/intervention
+#'   variable (left hand side) and the adjustment variables (right hand side) in
+#'   the data. E.g. A ~ L. The left hand side can be either a binary treatment
+#'   (coded as 0/1 numeric, logical or factor) or a treatment with more than two
+#'   categories (coded as a factor). The right hand side variables  are used to
+#'   estimate the inverse probability of treatment weights (IPTW) with
+#'   logistic/multinomial regression. The IPTW can also be specified directly as
+#'   a vector using the iptw argument, in which case the right hand side of
+#'   treatment_formula is ignored (the left hand side must still indicate the
+#'   treatment, i.e. A ~ 1).
+#' @param treatment_of_interest A treatment level under which the predictions
+#'   should be evaluated.
+#' @param metrics A character vector specifying which performance metrics to
+#'   compute. Options are c("auc", "brier", “scaled_brier”, "oeratio",
+#'   "calplot"). See details.
 #' @param time_horizon For time to event data, the prediction horizon of
 #'   interest.
 #' @param cens_model Model for estimating inverse probability of censored
 #'   weights (IPCW). Methods currently implemented are Kaplan-Meier ("KM") or
-#'   Cox ("cox"), both applied to the censored times. KM is only supported when
-#'   the right hand side of cens_formula is 1.
-#' @param cens_formula Formula for which the r.h.s. determines the censoring
-#'   probabilities. I.e. ~ x1 + x2.
-#' @param null_model If TRUE fit a risk prediction model which ignores the
-#'   covariates and predicts the same value for all subjects. The model is
-#'   fitted using the data in which all subjects are counterfactually assigned
-#'   the treatment of interest (using the IPTW, as estimated using the
+#'   Cox ("cox"), with censoring times derived from the Surv object specified
+#'   under outcome, reversing the event indicator, see details. KM is only
+#'   supported when the right hand side of cens_formula is 1.
+#' @param cens_formula Model formula from which the right hand side is used in
+#'   estimating the censoring probabilities. The left hand side must be left
+#'   blank. E.g. ~ x1 + x2.
+#' @param null_model If TRUE fits a model without covariates that estimates the
+#'   same probability for all subjects in data. The model is fitted using the
+#'   reweighted data in which all subjects 'counterfactually' received the
+#'   treatment level of interest (using the IPTW, as estimated using the
 #'   treatment_formula or as given by the iptw argument). For time-to-event
-#'   outcomes, the subjects are also counterfactually uncensored (using the
-#'   IPCW, as estimated using the cens_formula, or as given by the ipcw
-#'   argument).
-#' @param stable_iptw if TRUE, estimate stabilized IPT-weights. See details.
+#'   outcomes, the null model is also fitted using the IPCW, as estimated using
+#'   the cens_formula, or as given by the ipcw argument. The null_model can be
+#'   used as reference (baseline) model.
 #' @param bootstrap If this is an integer greater than 0, this indicates the
-#'   number of bootstrap iterations, to compute 95\% confidence intervals around
-#'   the performance metrics.
+#'   number of bootstrap iterations, used to compute 95\% confidence intervals
+#'   around the performance metrics based on percentiles of the bootstrap
+#'   results.
 #' @param bootstrap_progress if set to TRUE, print a progress bar indicating the
-#'   progress of bootstrap procedure.
+#'   progress of the bootstrap procedure.
 #' @param iptw A numeric vector, containing the inverse probability of treatment
-#'   weights. These are normally computed using the treatment_formula, but they
-#'   can be specified directly via this argument. If specified via this
-#'   argument, bootstrap is not possible.
-#' @param ipcw A numeric vector, containing the inverse probability of censor
-#'   weights. These are normally computed using the cens_formula, but they can
-#'   be specified directly via this argument. If specified via this argument,
-#'   bootstrap is not possible.
+#'   weights. If iptw is not specified, these weights are  computed using the
+#'   treatment_formula, but they can be specified directly via this argument. A
+#'   user-defined function can also be specified, which takes as input 'data'
+#'   and returns a numeric vector of IPTW weights. See details.
+#' @param ipcw A numeric vector, containing the inverse probability of censoring
+#'   weights at the time_horizon, or at a subject's event time, whichever
+#'   happens first. For subjects who are censored before the time_horizon, the
+#'   ipcw can be left at NA. If ipcw is not specified, these weights are
+#'   computed using the cens_formula, but they can be specified directly via
+#'   this argument. A user-defined function can also be specified, which takes
+#'   as input 'data' and returns a numeric vector of IPCW weights. See details.
 #' @param quiet If set to TRUE, don't print assumptions.
+#' @param strip_ipt_models If set to TRUE (default), unnecessary components from
+#'   the IPT- and IPC-model objects are not stored to save memory. Set to FALSE
+#'   if you want to store the full IPT/IPC model objects.
 #'
-#' @returns A list with performance metrics, of class 'ip_score", for which the
-#' print and plot methods are implemented.
+#' @returns An object of class `ip_score`, for which the `print()` and `plot()`
+#' methods are implemented. The object is a nested list containing: \itemize{
+#'   \item `$score`, contains the estimated predictive performance metrics.
+#'   \item `$bootstrap`, if requested, the 95\% confidence intervals of the
+#'   performance metrics, and the performance metrics for each individual
+#'   bootstrap iteration.
+#'   \item `$outcome`, the observed outcomes in data.
+#'   \item `$treatment`, the observed treatment levels in data.
+#'   \item `$predictions`, the predictions to be evaluated, i.e. the estimated probability
+#'   of event under the intervention of interest for each subject.
+#'   \item `$ipt`, method, model and inverse probability of treatment weights
+#'   (IPTW). The IPTW are NA for subjects who did not receive the treatment level of interest.
+#'   \item `$ipc`, method, model and inverse probability of censoring weights
+#'   (IPCW). The IPCW are NA for subjects who were censored before the time_horizon.
+#'   \item `$pseudopop`, binary vector indicating which subjects in data were re-weighted to create the pseudo-population. These are the subjects who were observed to receive the
+#'   treatment level of interest and were not censored before the time_horizon, if applicable.
+#'   }
+#'   The print method summarizes the results and (if quiet = FALSE), prints the
+#'   assumptions required for valid inference.
 #'
 #' @export
 #'
@@ -111,10 +181,9 @@
 #'
 #' random <- runif(n, 0, 1)
 #' model <- glm(Y ~ A + P, data = data, family = "binomial")
-#' naive_perfect <- data$Y
 #'
 #' score <- ip_score(
-#'   object = list("ran" = random, "mod" = model, "per" = naive_perfect),
+#'   object = list(random, model),
 #'   data = data,
 #'   outcome = Y,
 #'   treatment_formula = A ~ L,
@@ -124,15 +193,15 @@
 #' plot(score)
 
 ip_score <- function(object, data, outcome, treatment_formula,
-                    treatment_of_interest,
-                    metrics = c("auc", "brier", "oeratio", "calplot"),
-                    time_horizon, cens_model = "KM", cens_formula = ~ 1,
-                    null_model = TRUE, stable_iptw = FALSE,
-                    bootstrap = 0, bootstrap_progress = TRUE,
-                    iptw, ipcw, quiet = FALSE) {
-
+                     treatment_of_interest,
+                     metrics = c("auc", "brier", "scaled_brier", "oeratio", "calplot"),
+                     time_horizon, cens_model = "KM", cens_formula = ~ 1,
+                     null_model = TRUE,
+                     bootstrap = 0, bootstrap_progress = TRUE,
+                     iptw, ipcw, quiet = FALSE, strip_ipt_models = TRUE) {
 
   # checking inputs ---------------------------------------------------------
+
 
   check_missing(object)
   check_missing(data)
@@ -151,218 +220,225 @@ ip_score <- function(object, data, outcome, treatment_formula,
   # assert longest surv time is longer than time horizon, to avoid annoying
   # weights
 
-  if (bootstrap != 0)
-    stopifnot("can't bootstrap if iptw are given" = missing(iptw))
+  object <- make_named_list(object, substitute(object))
 
+  # do not allow bootstrap if iptw are given as fixed vector
+  is_bootstrap_allowed(bootstrap, iptw, ipcw)
 
-  score <- list()
+  # start gathering information required for the computation of metrics
+  # in weighted pseudopop
+  score_outcome <- extract_outcome(data, substitute(outcome), time_horizon)
 
-  # get the observed outcome
-  score$outcome <- extract_outcome(data, substitute(outcome))
-  if (inherits(score$outcome, "Surv")) {
-    score$outcome_type <- "survival"
-    score$time_horizon <- time_horizon
-    score$status_at_horizon <- ifelse(
-      test = score$outcome[, 1] <= time_horizon,
-      yes = score$outcome[, 2],
-      no = FALSE
-    )
-  } else {
-    score$outcome_type <- "binary"
-  }
+  score_treatment <- extract_treatment(data, treatment_formula,
+                                       treatment_of_interest)
 
-  # get the treatment
-  score$treatment_column <- treatment_formula[[2]]
-  score$observed_treatment <- extract_lhs(data, treatment_formula)
-  score$treatment_of_interest <- treatment_of_interest
-  stopifnot("Treatment is not binary" =
-              setequal(unique(score$observed_treatment), c(0,1)))
-  stopifnot("Treatment_of_interest must be either 0 or 1" =
-    treatment_of_interest == 0 || treatment_of_interest == 1)
+  score_predictions <- get_predictions(object, data,
+                                       score_treatment$treatment_column,
+                                       score_treatment$treatment_of_interest,
+                                       score_outcome$time_horizon)
 
-  # make a list of risk predictions
-  object <- make_list_if_not_list(object)
-  score$predictions <- lapply(
-    X = object,
-    FUN = function(x) {
-      if (is.numeric(x) && is.null(dim(x))) {
-        stopifnot("Predictions must be of length nrow(data)" =
-                    length(x) == nrow(data))
-        stopifnot("Predictions must be in interval [0,1]" =
-                    all(x >= 0) && all(x <= 1))
-        x # user supplied risk predictions
-      } else {
-        predict_CF(
-          x,
-          data,
-          score$treatment_column,
-          score$treatment_of_interest,
-          time_horizon = score$time_horizon
-        )
-      }
-    }
+  score_pseudopop <- get_pseudopop(score_outcome, score_treatment)
+
+  score_ipt <- get_iptw(
+    data = data,
+    score_treatment = score_treatment,
+    iptw = iptw,
+    strip_model = strip_ipt_models
   )
 
-  # get iptw
-  score$ipt$method = "weights manually specified"
-  if (missing(iptw)) {
-    score$ipt$method <- "binomial glm"
-    score$ipt$confounders <- all.vars(treatment_formula)[-1]
-    score$ipt$propensity_formula <- treatment_formula
-    ipt <- ipt_weights(data, treatment_formula)
-    iptw <- ipt$weights
-    score$ipt$model <- ipt$model
-
-    if (stable_iptw == TRUE) {
-      stable_treatment_formula <-
-        stats::update.formula(treatment_formula, . ~ 1)
-      sipt <- ipt_weights(data, stable_treatment_formula)
-      iptw <- 1/sipt$weights * iptw
-      score$ipt$stable_model <- sipt$model
-    }
-  }
-  score$ipt$weights <- iptw
-
-  # get ipcw
-  if (score$outcome_type == "survival") {
-    score$ipc$method <- "weights manually specified"
-    if (missing(ipcw)) {
-      score$ipc$method <- cens_model
-
-      # annoying code to combine the Surv object from the outcome with the given
-      # r.h.s. of the cens_formula
-      score$ipc$cens_formula <- stats::update.formula(
-        old = cens_formula,
-        new = substitute(outcome ~ ., list(outcome = substitute(outcome)))
-      )
-      ipc <- ipc_weights(data, score$ipc$cens_formula,
-                         cens_model, time_horizon)
-      ipcw <- ipc$weights
-      score$ipc$model <- ipc$model
-
-    }
-    score$ipc$weights <- ipcw
+  if (score_outcome$type == "survival") {
+    cens_formula <- combine_censoring_formula(cens_formula, substitute(outcome))
+    score_ipc <- get_ipcw(cens_formula, data, cens_model, time_horizon, ipcw)
+  } else {
+    score_ipc <- NULL
   }
 
-  # add null model if required
-  if (null_model == TRUE) {
-    pseudo_ids <- score$observed_treatment == score$treatment_of_interest
-    if (score$outcome_type == "binary") {
-      null_model <- stats::lm(
-        score$outcome[pseudo_ids] ~ 1,
-        weights = score$ipt$weights[pseudo_ids]
-      )
-      null_preds <- stats::predict.lm(null_model, newdata = data)
-    } else { # survival outcome
-      # fit null model in a pseudopopuluation where everyone was treated and
-      # no censoring
-      # this seems wrong, but we only care about horizon, for which this works
-      # (i think)
-      uncensor_ids <- score$ipc$weights != 0
-      cf_ids <- pseudo_ids & uncensor_ids
-
-      null_model <- stats::weighted.mean(
-        score$status_at_horizon[cf_ids],
-        score$ipt$weights[cf_ids]*score$ipc$weights[cf_ids]
-      )
-
-      null_preds <- rep(null_model, nrow(data))
-    }
-    score$predictions <- c(
-      list("null model" = null_preds),
-      score$predictions
-    )
+  if (null_model) {
+    score_predictions <- fit_null(score_pseudopop, score_outcome,
+                                  score_predictions, score_ipt, score_ipc)
   }
 
+  # make object
+  ip_object <- construct_ip_object(score_outcome, score_treatment,
+                                   score_predictions, score_pseudopop,
+                                   score_ipt, score_ipc,
+                                   metrics)
 
-  score$metrics <- metrics
-  score$score <- get_metrics(score)
+  # compute metrics
+  ip_object <- compute_metrics(ip_object)
 
-  score$bootstrap_iterations <- bootstrap
-  if (bootstrap != 0) {
-    if (score$ipt$method == "weights manually specified" ||
-        (score$outcome_type == "survival" &&
-         score$ipc$method == "weights manually specified")) {
-      stop("Can not compute confidence intervals if manually specifying
-               iptw/ipcw.")
-    }
-    stopifnot(
-      "bootstrap should be the number of iterations and must be greater than 1" =
-        bootstrap > 1)
+  # do bootstrap
+  if (bootstrap > 0) {
+    matchcall <- match.call()
+    call_env <- parent.frame()
 
-    score$bootstrap_progress <- bootstrap_progress
-    score$bootstrap <- bootstrap(data, score)
+    bs <- bootstrap(ip_object, matchcall, call_env, bootstrap, bootstrap_progress)
+    ip_object <- add_to_ip_object(ip_object, "bootstrap", bs, after = 1)
+    ip_object <- add_to_ip_object(ip_object, "bootstrap_iterations", bootstrap)
   }
 
-  score$quiet <- quiet
-
-
-  # rearrange such that score is the first entry of the list
-  front <- c("score")
-  score <- score[c(front, setdiff(names(score), front))]
-  class(score) <- "ip_score"
-
-  return(score)
+  ip_object <- add_to_ip_object(ip_object, "quiet", quiet)
+  return(ip_object)
 }
 
-get_metrics <- function(ip_score) {
-  metrics <- list()
+handle_specified_ip <- function(iptcw, data, type = "iptw") {
+  # if the user specified something in the iptw/ipcw argument, e.g. a vector of
+  # weights or a function:
+  if (is.vector(iptcw, mode = "numeric")) {
 
-  if (ip_score$outcome_type == "survival") {
-    weights <- ip_score$ipt$weights * ip_score$ipc$weights
-    outcome <- ip_score$status_at_horizon
+    method <- "weights manually specified"
+    ipw <- iptcw
+  } else if (is.function(iptcw)) {
+
+    method <- "weights specified via function"
+
+    ipw <- do.call(iptcw, args = list("data" = data))
+
+    if ( ! (is.vector(ipw, mode = "numeric") && length(ipw) == nrow(data))) {
+
+      stop("function specified in ", type, " did not return a numeric vector ",
+           "of length data")
+    }
   } else {
-    weights <- ip_score$ipt$weights
-    outcome <- ip_score$outcome
+
+    stop("argument ", type, " must be missing, a numeric vector of weights, ",
+         "or a function.")
+
   }
 
-  for (m in ip_score$metrics) {
+  return(list("method" = method, "ipw" = ipw))
+
+}
+
+get_iptw <- function(data, score_treatment, iptw,
+                     only_weights = FALSE, strip_model = TRUE) {
+  ipt <- list()
+  # if user specified weights themselves:
+  if (!missing(iptw)) {
+    manualiptw <- handle_specified_ip(iptw, data)
+    ipt$method <- manualiptw$method
+    iptw <- manualiptw$ipw
+  } else {
+
+    # else we compute the weights ourselves.
+    trt_form <- score_treatment$propensity_formula
+    ipt$confounders <- all.vars(trt_form)[-1]
+    ipt$propensity_formula <- trt_form
+    iptw_object <- ipt_weights(
+      data = data,
+      propensity_formula = trt_form,
+      treatment_of_interest = score_treatment$treatment_of_interest,
+      type = score_treatment$type,
+      strip_model = strip_model
+    )
+    ipt$model <- iptw_object$model
+    ipt$method <- iptw_object$method
+    iptw <- iptw_object$weights
+
+  }
+  ipt$weights <- as.vector(iptw)
+  if (only_weights == TRUE) {
+    return(list("weights" = ipt$weights))
+  } else {
+    return(ipt)
+  }
+}
+
+combine_censoring_formula <- function(cens_formula, outcome) {
+  stats::update.formula(
+    old = cens_formula,
+    new = stats::as.formula(call("~", outcome, quote(.)))
+  )
+}
+
+compute_metrics <- function(ip_object) {
+  metrics <- list()
+
+  if (ip_object$outcome$type == "survival") {
+    weights <- ip_object$ipt$weights * ip_object$ipc$weights
+    outcome <- ip_object$outcome$status_at_horizon
+  } else {
+    weights <- ip_object$ipt$weights
+    outcome <- ip_object$outcome$observed
+  }
+
+  for (m in ip_object$metrics) {
     metrics[[m]] <- sapply(
-      X = ip_score$predictions,
+      X = ip_object$predictions,
       FUN = function(x) {
         cf_metric(
           m,
           obs_outcome = outcome,
-          obs_trt = ip_score$observed_treatment,
           cf_pred = x,
-          cf_trt = ip_score$treatment_of_interest,
-          ipw = weights,
-          nullpred = ip_score$predictions[["null model"]]
+          pseudo_i = ip_object$pseudopop$ids,
+          ipw = weights
         )
       }
     )
   }
 
-  metrics
+  ip_object <- add_to_ip_object(ip_object, "score", metrics, after = 0)
+
+  return(ip_object)
 }
 
-name_unnamed_list <- function(x) {
-  # give names, if not named
-  sapply(
-    1:length(x),
-    function(i)
+get_pseudopop <- function(score_outcome, score_treatment) {
+  pseudopop_list <- list()
 
-      if (is.null(names(x)[i]) || names(x)[i] == "") {
-        paste0("model.", i)
-      } else {
-        names(x[i])
-      }
+  correct_trt <- with(score_treatment, observed == treatment_of_interest)
+
+  if (score_outcome$type == "survival") {
+    uncensored <- with(
+      score_outcome,
+      observed[, 1] >= time_horizon | observed[, 2] == 1
+    )
+    pseudopop <- correct_trt & uncensored
+
+    pseudopop_list$ids <- pseudopop
+    pseudopop_list$correct_trt <- correct_trt
+    pseudopop_list$uncensored <- uncensored
+
+  } else {
+    pseudopop_list$ids <- correct_trt
+    pseudopop_list$correct_trt <- correct_trt
+  }
+  return(pseudopop_list)
+}
+
+construct_ip_object <- function(outcome, treatment, predictions, pseudopop,
+                                ipt, ipc, metrics) {
+
+  ip_object <- list(
+    "outcome" = outcome,
+    "treatment" = treatment,
+    "predictions" = predictions,
+    "pseudopop" = pseudopop,
+    "metrics" = metrics,
+    "ipt" = ipt
   )
+  if (ip_object$outcome$type == "survival") {
+    ip_object$ipc = ipc
+  }
+
+  class(ip_object) <- "ip_score"
+  return(ip_object)
 }
 
-make_list_if_not_list <- function(x) {
-  if (!("list" %in% class(x)))
-    x <- list(x)
-  names(x) <- name_unnamed_list(x)
-  x
+add_to_ip_object <- function(ip_object, name, value, after = length(ip_object)) {
+  old_class <- class(ip_object)
+
+  ip_object <- append(ip_object, list(value), after = after)
+  names(ip_object)[after+1] <- name
+  class(ip_object) <- old_class
+
+  return(ip_object)
 }
 
-extract_outcome <- function(data, outcome) {
+extract_outcome <- function(data, outcome, time_horizon) {
   # attempt to extract the outcome from the data, and perform various sanity
   # checks
-
   y <- tryCatch(
-    eval(outcome, envir = data),
+    eval(outcome, envir = as.list(data), enclos = parent.frame()),
     error = function(e) {
       stop(sprintf("Outcome %s not found in data", deparse(outcome)),
            call. = FALSE)
@@ -389,11 +465,136 @@ extract_outcome <- function(data, outcome) {
     if (!all(event %in% c(0, 1))) {
       stop("Event indicator must be binary (0/1)", call. = FALSE)
     }
+
   } else {
     if (!all(y %in% c(0, 1))) {
       stop("Outcome must be binary (0/1)", call. = FALSE)
     }
   }
 
-  y
+  outcome_list <- list("observed" = y)
+
+  if (inherits(outcome_list$observed, "Surv")) {
+    outcome_list$type <- "survival"
+    outcome_list$time_horizon <- time_horizon
+    outcome_list$status_at_horizon <- ifelse(
+      test = outcome_list$observed[, 1] <= time_horizon,
+      yes = outcome_list$observed[, 2],
+      no = FALSE
+    )
+  } else {
+    outcome_list$type <- "binary"
+  }
+  outcome_list
+}
+
+extract_treatment <- function(data, treatment_formula, treatment_of_interest) {
+  trt_list <- list()
+  trt_list$treatment_column <- treatment_formula[[2]]
+  trt_list$observed <- extract_lhs(data, treatment_formula)
+  trt_list$treatment_of_interest <- treatment_of_interest
+  trt_list$propensity_formula <- treatment_formula
+
+  n_trt <- length(unique(trt_list$observed))
+
+  if (n_trt == 2) {
+    trt_list$type <- "binary"
+  } else if (n_trt >= 3) {
+    stopifnot(
+      "More than 2 treatment options found in data, but not a factor variable." =
+        is.factor(trt_list$observed)
+    )
+    trt_list$type <- "categorical"
+  } else {
+    if (trt_list$treatment_column != "ipscore_fake_trt") {
+      stop("Only 1 treatment option found in data. Must have at least 2 options.")
+    }
+  }
+  if (!is.na(treatment_of_interest)) {
+    stopifnot("Specified treatment_of_interest value does not appear in data" =
+                treatment_of_interest %in% trt_list$observed)
+  }
+
+  trt_list
+}
+
+get_predictions <- function(object, data, treatment_column,
+                            treatment_of_interest, time_horizon) {
+
+  predictions <- lapply(
+    X = object,
+    FUN = function(x) {
+      if (is.numeric(x) && (is.null(dim(x)) || length(dim(x)) == 1)) {
+        x <- as.vector(x)
+        stopifnot("Predictions must be of length nrow(data)" =
+                    length(x) == nrow(data))
+        stopifnot("Predictions must be in interval [0,1]" =
+                    all(x >= 0) && all(x <= 1))
+        x # user supplied risk predictions
+      } else {
+        predict_CF(
+          x,
+          data,
+          treatment_column,
+          treatment_of_interest,
+          time_horizon
+        )
+      }
+    }
+  )
+  predictions
+}
+
+get_ipcw <- function(cens_formula, data, cens_model, time_horizon,
+                     ipcw, only_weights = FALSE, strip_ipt_models = TRUE) {
+  ipc <- list()
+
+  # if user specified weights themselves:
+  if (!missing(ipcw)) {
+    manualiptw <- handle_specified_ip(ipcw, data, type = "ipcw")
+    ipc$method <- manualiptw$method
+    ipcw <- manualiptw$ipw
+  } else {
+
+    ipc$method <- cens_model
+    ipc$cens_formula <- cens_formula
+    ipc_object <- ipc_weights(data, ipc$cens_formula,
+                              cens_model, time_horizon, strip_ipt_models)
+    ipcw <- ipc_object$weights
+    ipc$model <- ipc_object$model
+
+    attr(ipc$cens_formula, ".Environment") <- NULL
+
+  }
+  ipc$weights <- ipcw
+
+  if (only_weights == TRUE) {
+    return(list("weights" = ipc$weights))
+  } else {
+    return(ipc)
+  }
+}
+
+fit_null <- function(score_pseudopop, score_outcome, score_predictions,
+                     score_ipt, score_ipc) {
+  # fit a null on the pseudo-population that received treatment of
+  # interest and remained uncensored. Add it to score_predictions.
+  pseudo_ids <- score_pseudopop[[1]]
+  n <- length(score_outcome$observed)
+  if (score_outcome$type == "binary") {
+    outcomes <- score_outcome$observed[pseudo_ids]
+    weights <- score_ipt$weights[pseudo_ids]
+  } else {
+    outcomes <- score_outcome$status_at_horizon[pseudo_ids]
+    weights <- score_ipt$weights[pseudo_ids]*score_ipc$weights[pseudo_ids]
+  }
+
+  null_prediction <- stats::weighted.mean(outcomes, weights)
+  null_preds <- rep(null_prediction, n)
+
+  score_predictions <- c(
+    list("null model" = null_preds),
+    score_predictions
+  )
+  return(score_predictions)
 }

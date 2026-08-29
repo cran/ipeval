@@ -12,7 +12,7 @@ print.ip_score <- function(x, ...) {
   }
   numeric_metrics <- x$metrics[!grepl("^calplot", x$metrics)]
 
-  if (x$bootstrap_iterations != 0) {
+  if (!is.null(x$bootstrap)) {
     for (metric in numeric_metrics) {
       cat("\n", metric, "\n\n", sep = "")
       tab <- data.frame(model = names(x$predictions))
@@ -35,22 +35,106 @@ print.ip_score <- function(x, ...) {
   }
 }
 
+#' Plot calibration curve for an ip_score object
+#'
+#' Produces a calibration plot comparing predicted and observed outcomes
+#' under the intervention of interest.
+#'
+#' Subjects are grouped into subgroups according to percentiles of the estimated
+#' risks. For each subgroup, the x-coordinate is the mean estimated risk of the subgroup. The
+#' y-coordinate is the inverse-probability-weighted proportion of 'observed'
+#' events.
+#'
+#' The observed and predicted calibration subgroup coordinates are computed by the
+#' \code{\link{ip_score}} function and are stored
+#' in `x$score$calplot`, where `x` is the `ip_score` object. These raw values
+#' can be used to create custom calibration plots when additional control is
+#' needed.
+#'
+#' If \code{\link{ip_score}} was run with
+#' bootstrap resampling (`bootstrap > 0`), additional panels are produced for
+#' every evaluated model showing the calibration curves from all bootstrap
+#' replicate in grey.
+#'
+#' This method is available only when "calplot" was included in the `metrics`
+#' argument of \code{\link{ip_score}}.
+#'
+#' @param x The `ip_score` object returned by \code{\link{ip_score}}
+#' @param xlim The x limits of the plot, c(x1, x2)
+#' @param ylim The y limits of the plot, c(y1, y2)
+#' @param pty A character specifying the type of plot region to be used; "s"
+#'   generates a square plotting region and "m" generates the maximal plotting
+#'   region.
+#' @param asp The y/x aspect ratio
+#' @param main Character string giving the main title of the plot.
+#' @param xlab Character string specifying the x-axis label.
+#' @param ylab Character string specifying the y-axis label.
+#' @param cex.main Numeric value controlling the size of the main title.
+#' @param legend Keyword denoting the positioning of the legend. Can be
+#'   "bottomright", "bottom", "bottomleft", "left", "topleft", "top",
+#'   "topright", "right" and "center", or alternatively, "none" to hide the
+#'   legend.
+#' @param ... Currently ignored.
+#'
+#' @return Invisibly returns `x`.
+#'
 #' @export
-plot.ip_score <- function(x, ...) {
-  # this plotting function should ideally be more customizable,
-  # i.e. show/hide legend, colors, xlim, ylim, ....
-
+#'
+#' @examples
+#' n <- 1000
+#'
+#' data <- data.frame(L = rnorm(n), P = rnorm(n))
+#' data$A <- rbinom(n, 1, plogis(data$L))
+#' data$Y <- rbinom(n, 1, plogis(0.1 + 0.5*data$L + 0.7*data$P - 2*data$A))
+#'
+#' random <- runif(n, 0, 1)
+#' model <- glm(Y ~ A + P, data = data, family = "binomial")
+#'
+#' score <- ip_score(
+#'   object = list(random, model),
+#'   data = data,
+#'   outcome = Y,
+#'   treatment_formula = A ~ L,
+#'   treatment_of_interest = 0,
+#'   bootstrap = 20,
+#'   bootstrap_progress = FALSE,
+#'   metrics = "calplot"
+#' )
+#'
+#' plot(score)
+plot.ip_score <- function(x,
+                          xlim = c(0, 1),
+                          ylim = c(0, 1),
+                          pty = "s",
+                          asp = NA,
+                          main,
+                          xlab = "Predicted",
+                          ylab = "Observed",
+                          cex.main = 0.8,
+                          legend = "topleft",
+                          ...) {
   models <- names(x$predictions)
 
+
+  if (missing(main)) {
+    if (pretty_trt(x$treatment$treatment_of_interest) != "") {
+      main <- paste0("Calibration had everyone followed treatment ",
+                     pretty_trt(x$treatment$treatment_of_interest))
+    } else {
+      main <- "Calibration"
+      # for observed_score()
+    }
+  }
+
+  # plot the calibration plot showing all models in 1
+
+  graphics::par(pty = pty)
   plot(1, type = "n",
-       xlim = c(0, 1), ylim = c(0, 1),
-       asp = 1,
-       xlab = "Predicted", ylab = "Observed")
+       xlim = xlim, ylim = ylim,
+       asp = asp, xlab = xlab, ylab = ylab)
   graphics::title(
-    main = "Counterfactual calibration plot",
-    sub = paste0("Calibration plot had everyone followed treatment option ", x$treatment_of_interest),
-    col.sub = "#404040",
-    cex.sub = 0.8
+    main = main,
+    cex.main = cex.main,
   )
   graphics::abline(0, 1, col = "black")
   colors <- grDevices::adjustcolor(
@@ -58,6 +142,7 @@ plot.ip_score <- function(x, ...) {
     alpha.f = 0.8
   )
 
+  # plot the bootstrapped calibration plot, 1 plot for each model
   for (i in seq_along(models)) {
     graphics::lines(
       x = x$score$calplot[["pred", models[i]]],
@@ -67,25 +152,29 @@ plot.ip_score <- function(x, ...) {
       lw = 2
     )
   }
-  graphics::legend("topleft",
-         legend = models,
-         col    = colors,
-         lty    = 1,
-         lwd    = 1,
-         pch    = 1,
-         bty    = "n")
-  if (x$bootstrap_iterations > 0) {
+  if (legend != "none") {
+    graphics::legend(x = legend,
+                     legend = models,
+                     col    = colors,
+                     lty    = 1,
+                     lwd    = 1,
+                     pch    = 1,
+                     bty    = "n")
+  }
+
+  if (!is.null(x$bootstrap)) {
     for (m in models) {
+      graphics::par(pty = pty)
       plot(1, type = "n",
-           xlim = c(0, 1), ylim = c(0, 1),
-           xlab = "Predicted", ylab = "Observed",
-           asp = 1)
+           xlim = xlim, ylim = ylim,
+           xlab = xlab, ylab = ylab,
+           asp = asp)
+
       graphics::title(
-        main = paste0("Counterfactual calibration plot for ", m),
-        sub = paste0("Calibration plot had everyone followed treatment option ", x$treatment_of_interest),
-        col.sub = "#404040",
-        cex.sub = 0.8
+        main = main,
+        cex.main = cex.main,
       )
+
       for (i in 1:x$bootstrap_iterations) {
         graphics::lines(
           x = x$bootstrap$raw$calplot[[m]][[i]]$pred,
@@ -101,50 +190,153 @@ plot.ip_score <- function(x, ...) {
         type = "o",
         col = "blue", lw = 2,
       )
-      graphics::legend("topleft",
-             legend = c("bootstrap iteration", "original (CF) data"),
-             col    = c("darkgrey", "blue"),
-             lty    = 1,
-             lwd    = c(1,2),
-             pch    = c(1,1),
-             bty    = "n")
+      if (legend != "none") {
+        graphics::legend(x = legend,
+                         legend = c(m , "bootstrap iteration"),
+                         col    = c("blue", "darkgrey"),
+                         lty    = 1,
+                         lwd    = c(2,1),
+                         pch    = c(1,1),
+                         bty    = "n")
+      }
     }
   }
-
+  return(invisible(x))
 }
 
 
 assumptions <- function(x) {
 
-  pp("Estimation of the performance of the prediction model in a counterfactual
-     (CF) dataset where everyone's treatment ", x$treatment_column,
-     " was set to ", x$treatment_of_interest, ".")
+  if (!is.null(x$ipt$confounders)) {
+    confounders <- paste0("{", paste0(x$ipt$confounders, collapse = ", "), "}")
+  } else {
+    confounders <- "{unknown}"
+  }
+
+  if (!is.null(x$ipc$cens_formula)) {
+    cv <- all.vars(x$ipc$cens_formula)[-c(1,2)]
+    cens_vars <- paste0("{", paste0(cv, collapse = ", "), "}")
+  } else {
+    cens_vars <- "{unknown}"
+  }
+
+  trt_col <- x$treatment$treatment_column
+  trt_val <- pretty_trt(x$treatment$treatment_of_interest)
+  pp <- x$pseudopop$ids
+  horizon <- x$outcome$time_horizon
+
+  # placeholders for future support for longitudinal trt
+  level <- "level"
+  received <- "received"
+
+  pp("Estimation of the performance of the prediction model in a pseudopopulation
+     where everyone's treatment ", trt_col, " was set to ", trt_val, ".")
+
+  if (x$outcome$type == "binary") {
+    pp("The pseudopopulation is constructed from ", sum(pp),
+       " (", round(mean(pp)*100,1),
+       "%) subjects ($pseudopop) in data who indeed ", received, " treatment ", level, " ", trt_val,
+       ". These subjects are reweighted to represent the full target population
+       under a hypothetical intervention in which everyone received this
+       treatment ", level, ".")
+  } else {
+    pp("The pseudopopulation  is constructed from ", sum(pp),
+       " (", round(mean(pp)*100,1),
+       "%) subjects ($pseudopop) in data who indeed ", received, " treatment ", level, " ", trt_val,
+       " and remained uncensored till time=", horizon,
+       ". These subjects are reweighted to represent the full target population
+       under a hypothetical intervention in which everyone received this
+       treatment ", level, " and remained uncensored till time=", horizon, ".")
+  }
 
   pp("The following assumptions must be satisfied for correct inference:")
 
-  pp(" - Conditional exchangeability requires that the inverse probability of
-  treatment weights are sufficient to adjust for confounding between treatment
-     and outcome.")
+  pp("")
+  pp("Causal assumptions:")
+  pp("")
 
-  pp("- Conditional positivity (assess $ipt$weights for outliers)")
+  pp("- Conditional exchangeability: after adjustment for the covariates used to construct
+  the inverse probability of treatment weights (IPTW), i.e., ", confounders,
+     ", there is no unmeasured confounding for the relation between treatment and outcome.")
 
-  pp("- Consistency (including no interference)")
+  pp("- Conditional positivity: the probability of receiving treatment ", level, " ",
+     trt_val, " should be greater than zero for each value (combination) of the
+     variable(s) ", confounders, " that is observed in the full population. The
+     distribution of IPT-weights can be assessed with
+     $ipt$weights[$pseudopop$ids].")
 
-  if (x$ipt$method == "binomial glm") {
-    pp("- Correctly specified propensity model. Estimated treatment model is ",
-       print_model(x$ipt$model), ". See also $ipt$model")
-  } else {
-    pp("- Correct IPT-weights (as manually specified)")
+  pp("- Consistency: the observed outcome under the received treatment ", level, " equals
+     the potential outcome under that treatment ", level, ". This includes the assumption of
+     no interference between subjects.")
+
+  if (x$outcome$type == "survival") {
+    if (x$ipc$method == "KM") {
+      pp("- Independent censoring. The censoring mechanism is completely
+         independent of the outcome process.")
+      pp("- Positivity for censoring: requires that the probability of remaining
+         uncensored till time=", horizon, " is greater than zero. The
+         distribution of IPC-weights can be assessed with
+         $ipc$weights[$pseudopop$ids].")
+    } else if (x$ipc$method == "cox") {
+      pp("- Conditionally independent censoring: conditional on variables ",
+         cens_vars, ", censoring is independent of the outcome process.")
+      pp("- Conditional positivity for censoring: requires that for all observed
+         combinations of the covariate variables ", cens_vars, " the probability
+         of remaining uncensored till time=", horizon, " is greater than zero.
+         The distribution of IPC-weights can be assessed with
+         $ipc$weights[$pseudopop$ids].")
+    } else {
+      pp("- The censoring mechanism is adjusted for by the manually specified
+         inverse probability of censoring weights (IPCW).")
+    }
   }
 
-  if (x$outcome_type == "survival") {
+
+  pp("")
+  pp("Modeling assumptions:")
+  pp("")
+
+  if (grepl("binomial", x$ipt$method)) {
+
+    pp("- Correctly specified propensity model. Estimated treatment model is")
+    pp(print_model(x$ipt$model), ". See also $ipt$model.")
+
+  } else if (grepl("multinomial", x$ipt$method)) {
+
+    pp("- Correctly specified propensity model. The multinomial treatment model
+       is estimated using the nnet package. See also $ipt$model.")
+
+  } else {
+
+    pp("- The supplied inverse probability of treatment weights (IPTW) are
+       assumed to be valid.")
+
+  }
+
+  if (x$outcome$type == "survival") {
+
     switch(x$ipc$method,
-    KM = pp("- Non-informative censoring. See also $ipc"),
-    cox = pp(" - Correctly specified censoring model. Estimated censoring
-      distribution is ", print_censor_model(x$ipc$model), ". See also $ipc"),
-    pp("- Correct IPC-weights (as manually specified)")
+
+           KM = {
+             pp("- The censoring distribution was estimated nonparametrically using
+             the Kaplan-Meier estimator. The probability of remaining uncensored
+            is ")
+             pp("  ", print_km(x$ipc$model, horizon),
+                ". See also $ipc$model.")
+           },
+           cox = {
+             pp("- Correctly specified censoring model. The estimated censoring
+      model is ")
+             pp(" ", print_censor_model(x$ipc$model), ". See also $ipc$model.")
+           },
+
+           pp("- The supplied inverse probability of censoring weights (IPCW) are
+       assumed to be valid.")
     )
   }
+
+  pp("")
+  pp("Performance estimates:")
 }
 
 
@@ -167,9 +359,38 @@ print_model <- function(model) {
 }
 
 print_censor_model <- function(cox) {
-
-  var_names <- names(cox$coefficients)
-  coef <- round(unname(cox$coefficients), 2)
-  LP <- paste(coef, var_names, sep = "*", collapse = " + ")
+  if (is.null(cox$coefficients)) {
+    LP <- "0"
+  } else {
+    var_names <- names(cox$coefficients)
+    coef <- round(unname(cox$coefficients), 2)
+    LP <- paste(coef, var_names, sep = "*", collapse = " + ")
+  }
   paste0("P(C > t) = C_0(t)^exp(", LP, ")")
+}
+
+print_km <- function(km, time_horizon) {
+  paste0("P(C > ", time_horizon, ") = ",
+         round(stats::predict(km, times = time_horizon), 2))
+}
+
+pretty_trt <- function(trt_of_interest) {
+  # Future version of package supports longitudinal trt (with n > 1)
+  n <- length(trt_of_interest)
+  if (n == 1) {
+    return(trt_of_interest)
+  } else if (n > 1) {
+    return(
+      paste0("{",
+             paste0(
+               sapply(
+                 trt_of_interest,
+                 function(x) { if (is.na(x)) "*" else as.character(x) }
+               ),
+               collapse = ", "
+             ), "}")
+    )
+  } else {
+    return("")
+  }
 }

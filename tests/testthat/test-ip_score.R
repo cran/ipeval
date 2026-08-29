@@ -3,87 +3,89 @@
 test_that("wrong input throws sensible errors", {
   n <- 1000
   adminstrative_censor <- 10
-  data <- data.frame(
+  my_data <- data.frame(
     L = rnorm(n, mean = 0),
     P = rnorm(n, mean = 0)
   )
-  data$A <- rbinom(n, 1, plogis(0.2 + 0.5*data$L))
+  my_data$A <- rbinom(n, 1, plogis(0.2 + 0.5*my_data$L))
 
-  data$time0 <- simulate_time_to_event(n, 0.04, data$L + 0.5*data$P)
-  data$time1 <- simulate_time_to_event(n, 0.04, data$L + 0.5*data$P - 0.6)
-  data$time_uncensored <- ifelse(data$A == 1, data$time1, data$time0)
-  data$status <- ifelse(data$time_uncensored <= adminstrative_censor, TRUE, FALSE)
-  data$time <- ifelse(data$status == TRUE, data$time_uncensored, adminstrative_censor)
+  my_data$time0 <- simulate_time_to_event(n, 0.04, my_data$L + 0.5*my_data$P)
+  my_data$time1 <- simulate_time_to_event(n, 0.04, my_data$L + 0.5*my_data$P - 0.6)
+  my_data$time_uncensored <- ifelse(my_data$A == 1, my_data$time1, my_data$time0)
+  my_data$status <- ifelse(my_data$time_uncensored <= adminstrative_censor, TRUE, FALSE)
+  my_data$time <- ifelse(my_data$status == TRUE, my_data$time_uncensored, adminstrative_censor)
 
   predictions <- runif(n, 0, 1)
 
   # object ------------------------------------------------------------------
   expect_error(
-    ip_score(predictions[1:999], data = data, outcome = status, A ~ L, 1),
+    ip_score(predictions[1:999], data = my_data, outcome = status, A ~ L, 1),
     "Predictions must be of length nrow"
   )
-
   expect_error(
-    ip_score(lm(status ~ A, data), data = data, outcome = status, A ~ L, 1),
+    ip_score(lm(status ~ A, my_data), data = my_data, outcome = status, A ~ L, 1),
     "model class lm not supported"
   )
 
   expect_error(
-    ip_score(runif(n, -1, 2), data = data, outcome = status, A ~ L, 1),
+    ip_score(runif(n, -1, 2), data = my_data, outcome = status, A ~ L, 1),
     "Predictions must be in interval"
   )
 
   # outcome -----------------------------------------------------------------
   expect_error(
-    ip_score(predictions, data = data, outcome = B, A ~ L, 1),
+    ip_score(predictions, data = my_data, outcome = B, A ~ L, 1),
     "Outcome B not found"
   )
 
   expect_error(
-    ip_score(predictions, data = data, outcome = data$status[1:999], A ~ L, 1),
+    ip_score(predictions, data = my_data, outcome = data$status[1:999], A ~ L, 1),
     "Outcome must be of length"
   )
 
   expect_error(
-    ip_score(predictions, data = data, outcome = time, A ~ L, 1),
+    ip_score(predictions, data = my_data, outcome = time, A ~ L, 1),
     "Outcome must be binary"
   )
 
   expect_error(
-    ip_score(predictions, data = data, outcome = rep(1, 1000), A ~ L, 1,
+    ip_score(predictions, data = my_data, outcome = rep(1, 1000), A ~ L, 1,
             metrics = "auc"),
     "no controls"
   )
 
-  # treatment
+  # treatment ---------------------------------------------------------------
+
+
   expect_error(
-    ip_score(predictions, data, status, A + B ~ L, 1),
+    ip_score(predictions, my_data, status, A + B ~ L, 1),
     "treatment formula must be one variable"
   )
 
   expect_error(
-    ip_score(predictions, data, status, ~ L, 1),
+    ip_score(predictions, my_data, status, ~ L, 1),
     "treatment formula must be one variable"
   )
 
   expect_error(
-    ip_score(predictions, data, status, time ~ L, 1),
-    "Treatment is not binary"
+    ip_score(predictions, my_data, status, time ~ L, 1),
+    "not a factor variable."
   )
 
   expect_error(
-    ip_score(predictions, data, status, A ~ L, 2),
-    "Treatment_of_interest"
+    ip_score(predictions, my_data, status, A ~ L, 2),
+    "treatment_of_interest value does not appear in data"
   )
 
   # other
   expect_error(
-    ip_score(predictions, data, status, A ~ L, 1,
-             iptw = runif(n), bootstrap = 50),
+    ip_score(predictions, my_data, status, A ~ L, 1,
+             iptw = runif(n), bootstrap = 50, bootstrap_progress = FALSE),
     "can't bootstrap"
   )
-
 })
+
+
 
 test_that("supplying (list of) model or predictions equivalent", {
   set.seed(1)
@@ -118,14 +120,14 @@ test_that("supplying (list of) model or predictions equivalent", {
   expect_equal(
     ip_score(
       data = data,
-      object = list(model2),
+      object = model2,
       outcome = Y,
       treatment_formula = A ~ L,
       treatment_of_interest = 0
     ),
     ip_score(
       data = data,
-      object = predict_CF(model2, data, "A", 0),
+      object = list("model2" = predict_CF(model2, data, "A", 0)),
       outcome = Y,
       treatment_formula = A ~ L,
       treatment_of_interest = 0
@@ -147,6 +149,42 @@ test_that("supplying (list of) model or predictions equivalent", {
       treatment_formula = A ~ L,
       treatment_of_interest = 0
     )
+  )
+})
+
+test_that("survival outcome at fixed timepoint equivalent to binary outcome", {
+  # If we have a binary outcome which is measured for everyone at one fixed
+  # timepoint (i.e. t = 10), with no censoring, is specifying outcome = binary
+  # equivalent to outcome = Surv(time = 10, binary), time_horizon = 10?
+
+  n <- 10000
+  data <- data.frame(
+    L = rnorm(n, mean = 0),
+    P = rnorm(n, mean = 0)
+  )
+  data$A <- rbinom(n, 1, plogis(0.2+0.5*data$L))
+  data$Y0 <- rbinom(n, 1, plogis(0.1 + 0.3*data$L + 0.4*data$P))
+  data$Y1 <- rbinom(n, 1, plogis(0.1 + 0.3*data$L + 0.4*data$P - 0.4))
+  data$Y <- ifelse(data$A == 1, data$Y1, data$Y0)
+  data$time <- 10
+
+  model <- suppressWarnings(
+    glm(
+      Y ~ A + P,
+      family = "binomial",
+      data = data,
+      weights = ipt_weights(data, A ~ L)$weights
+    )
+  )
+
+  expect_equal(
+    ip_score(model, data, Y, A ~ L, 0)$score,
+    ip_score(model, data, Surv(time, Y), A ~ L, 0, time_horizon = 10)$score
+  )
+
+  expect_equal(
+    ip_score(model, data, Surv(time, Y), A ~ L, 0, time_horizon = 10)$ipc$weights,
+    rep(1, nrow(data))
   )
 })
 
@@ -187,6 +225,55 @@ test_that("iptw/ipcw manual specification equivalent to models", {
   expect_equal(cf_model_ipcw$score, cf_manual_ipcw$score)
   expect_equal(cf_model_ipcw$ipc$weights, cf_manual_ipcw$ipc$weights)
 
+  # bootstrap blocked for iptw vector?
+  expect_error(
+    cf_manual_iptw <- ip_score(predictions, data, status, A ~ 1, 0,
+                               iptw = cf_model_iptw$ipt$weights, bootstrap = 5),
+    regexp = "can't bootstrap if iptw are given"
+  )
+
+
+  # test if passing a function for iptw works
+
+  my_iptw_1 <- function(data) {
+    rep(1, nrow(data))
+  }
+  my_iptw_bad <- function(data) {
+    rep(1, nrow(data) + 1)
+  }
+  my_iptw_correct <- function(data) {
+    ipt_weights(data, A ~ L, treatment_of_interest = 0)$weights
+  }
+
+  expect_equal(
+    ip_score(predictions, data, status, A ~ L, 0, iptw = my_iptw_1)$ipt$weights,
+    rep(1, nrow(data))
+  )
+
+
+  expect_error(
+    ip_score(predictions, data, status, A ~ L, 0, iptw = my_iptw_bad),
+    "function specified in iptw did not return a numeric vector of length"
+  )
+
+  expect_equal(
+    ip_score(predictions, data, status, A ~ L, 0, iptw = my_iptw_correct)$score,
+    cf_model_iptw$score
+  )
+  expect_equal(
+    ip_score(predictions, data, status, A ~ L, 0, iptw = my_iptw_correct)$ipt$weights,
+    cf_model_iptw$ipt$weights
+  )
+
+  set.seed(42)
+  bootstrap_manual_fct <-
+    ip_score(predictions, data, status, A ~ L, 0, iptw = my_iptw_correct,
+             bootstrap = 5)
+  set.seed(42)
+  bootstrap_normal <- ip_score(predictions, data, status, A ~ L, 0, bootstrap = 5)
+
+  expect_equal(bootstrap_manual_fct$bootstrap, bootstrap_normal$bootstrap)
+
 })
 
 # metrics
@@ -219,7 +306,8 @@ test_that("ip_score metrics equal to unobserved CF metrics, binary outcome", {
     outcome = Y,
     treatment_formula = A ~ L,
     treatment_of_interest = 0,
-    null_model = FALSE
+    null_model = FALSE,
+    metrics = c("auc", "brier", "oeratio", "scaled_brier")
   )
 
   Y0_predicted <- predict_CF(model, data, "A", 0)
@@ -227,13 +315,21 @@ test_that("ip_score metrics equal to unobserved CF metrics, binary outcome", {
     list(Y0_predicted),
     formula = Y0 ~ 1,
     data = data,
-    null.model = F
+    null.model = T
   )
+
+  brier_model <- score$Brier$score[[2, "Brier"]]
+  brier_null <- score$Brier$score[[1, "Brier"]]
+  scaled_brier <- (1 - brier_model/brier_null)*100
+
+
   score$oe <- mean(data$Y0)/mean(Y0_predicted)
 
+
   expect_equal(unname(ip_score$score$auc), score$AUC$score$AUC, tolerance = 0.01)
-  expect_equal(unname(ip_score$score$brier), score$Brier$score$Brier, tolerance = 0.01)
+  expect_equal(unname(ip_score$score$brier), score$Brier$score$Brier[[2]], tolerance = 0.01)
   expect_equal(unname(ip_score$score$oeratio), score$oe, tolerance = 0.01)
+  expect_equal(unname(ip_score$score$scaled_brier), scaled_brier, tolerance = 0.02)
 })
 
 test_that("ip_score metrics equal to unobserved CF metrics, surv, uncensored", {
@@ -510,84 +606,6 @@ test_that("ip_score metrics equal to unobserved CF metrics, surv, cox censor", {
   expect_equal(unname(ip_score$score$oeratio), score$oe, tolerance = 0.01)
 })
 
-test_that("ip_score metrics equal to unobserved CF metrics, surv, KM censor, stable weights", {
-  set.seed(1)
-  horizon <- 10
-  n <- 100000
-  data <- data.frame(
-    L = rnorm(n, mean = 0),
-    P = rnorm(n, mean = 0)
-  )
-  data$A <- rbinom(n, 1, plogis(0.2 + 0.5*data$L))
-
-  data$time0 <- simulate_time_to_event(n, 0.04, data$L + 0.5*data$P)
-  data$time1 <- simulate_time_to_event(n, 0.04, data$L + 0.5*data$P - 0.6)
-  data$censortime <- simulate_time_to_event(n, 0.04, 0)
-  data$time_uncensored <- ifelse(data$A == 1, data$time1, data$time0)
-  data$status_uncensored <- 1
-
-  data$status <- ifelse(data$time_uncensored <= data$censortime, TRUE, FALSE)
-  data$time <- ifelse(data$status == TRUE,
-                      data$time_uncensored,
-                      data$censortime)
-
-  model <- survival::coxph(
-    formula = survival::Surv(time, status) ~ P + A,
-    data = data
-  )
-
-  ip_score <- ip_score(
-    data = data,
-    object = model,
-    outcome = survival::Surv(time, status),
-    treatment_formula = A ~ L,
-    treatment_of_interest = 0,
-    time_horizon = horizon,
-    cens_model = "KM",
-    cens_formula = ~ 1,
-    stable_iptw = TRUE,
-    null_model = FALSE
-  )
-
-  stable_min <- min(ip_score$ipt$weights)
-  stable_max <- max(ip_score$ipt$weights)
-
-  ip_score_unstable <- ip_score(
-    data = data,
-    object = model,
-    outcome = survival::Surv(time, status),
-    treatment_formula = A ~ L,
-    treatment_of_interest = 0,
-    time_horizon = horizon,
-    cens_model = "KM",
-    cens_formula = ~ 1,
-    stable_iptw = FALSE,
-    null_model = FALSE
-  )
-
-  unstable_min <- min(ip_score_unstable$ipt$weights)
-  unstable_max <- max(ip_score_unstable$ipt$weights)
-
-  expect_true(stable_min <= unstable_min)
-  expect_true(stable_max <= unstable_max)
-
-
-  time0_predicted <- predict_CF(model, data, "A", 0, horizon)
-  score <- riskRegression::Score(
-    list(time0_predicted),
-    formula = Hist(time0, status_uncensored) ~ 1,
-    data = data,
-    null.model = F,
-    times = horizon
-  )
-  score$oe <- mean(data$time0 <= horizon)/mean(time0_predicted)
-
-  expect_equal(unname(ip_score$score$auc), score$AUC$score$AUC, tolerance = 0.01)
-  expect_equal(unname(ip_score$score$brier), score$Brier$score$Brier, tolerance = 0.01)
-  expect_equal(unname(ip_score$score$oeratio), score$oe, tolerance = 0.01)
-
-})
-
 
 # minor bootstrap tests
 test_that("results are in between lower & upper bootstrap", {
@@ -617,7 +635,8 @@ test_that("results are in between lower & upper bootstrap", {
     treatment_formula = A ~ L,
     treatment_of_interest = 0,
     bootstrap = 200,
-    null_model = FALSE
+    null_model = FALSE,
+    bootstrap_progress = FALSE
   )
 
   expect_true(
@@ -660,7 +679,6 @@ test_that("results are in between lower & upper bootstrap, surv, cox censor", {
     formula = survival::Surv(time, status) ~ P + A,
     data = data
   )
-
   ip_score <- ip_score(
     data = data,
     object = model,
@@ -671,6 +689,7 @@ test_that("results are in between lower & upper bootstrap, surv, cox censor", {
     time_horizon = horizon,
     cens_formula = ~ L + P + A,
     bootstrap = 100,
+    bootstrap_progress = FALSE,
     null_model = FALSE
   )
 
@@ -710,7 +729,7 @@ test_that("null model binary outcome", {
     )
   )
 
-  nullmodel <- glm(Y0 ~ 1, data = data)
+  nullmodel <- lm(Y0 ~ 1, data = data)
 
   ip_score <- ip_score(model, data, Y, A ~ L, 0,
                      metrics = c("brier", "scaled_brier"), null_model = TRUE)

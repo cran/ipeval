@@ -1,65 +1,55 @@
-bootstrap_iteration <- function(data, ip_score) {
-  # this could probably be refactored a bit, but will require efforts to
-  # refactor the main ipscore function too
+bootstrap_iteration <- function(ip_object, matchcall, call_env) {
+  the_call <- matchcall
+  # extract the data and predictions from the call/ip_object
+  data <- eval(the_call$data, call_env)
+  predictions <- ip_object$predictions
 
-  # works by creating a new ipscore object based on the original, where all
-  # required data has been resampled (& new ipt & ipc weights)
-
+  # sample them
   bs_sample <- sample(nrow(data), size = nrow(data), replace = T)
-  bs_ipt <- ipt_weights(data[bs_sample, ], ip_score$ipt$propensity_formula)
-  bs_pred <- lapply(ip_score$predictions, function(x) x[bs_sample])
+  bs_data <- data[bs_sample, ]
+  bs_predictions <- lapply(predictions, function(x) x[bs_sample])
 
-  bs_ipscore <- list(
-    outcome_type = ip_score$outcome_type,
-    metrics = ip_score$metrics,
-    predictions = bs_pred,
-    outcome = ip_score$outcome[bs_sample],
-    observed_treatment = ip_score$observed_treatment[bs_sample],
-    treatment_of_interest = ip_score$treatment_of_interest
-  )
-  bs_ipscore$ipt$weights <- bs_ipt$weights
+  # rerun the call, this time with bootstrapped data/predictions
+  the_call$data <- quote(bs_data)
+  the_call$object <- quote(bs_predictions)
+  the_call$bootstrap <- 0
+  the_call$null_model <- FALSE
+  the_call$strip_ipt_models <- TRUE
 
-  # are we using stabilized weights?
-  if (!is.null(ip_score$ipt$stable_model)) {
-    stable_treatment_formula <- stats::update.formula(ip_score$ipt$propensity_formula, . ~ 1)
-    bs_sipt <- ipt_weights(data[bs_sample, ], stable_treatment_formula)
-    bs_ipscore$ipt$weights <- 1/bs_sipt$weights * bs_ipt$weights
-  }
+  score <- eval(
+    the_call,
+    envir = list(
+      bs_data = bs_data,
+      bs_predictions = bs_predictions
+    ),
+    enclos = call_env
+  )$score
 
-
-  if (ip_score$outcome_type == "survival") {
-    bs_ipc <- ipc_weights(
-      data = data[bs_sample, ],
-      formula = ip_score$ipc$cens_formula,
-      type = ip_score$ipc$method,
-      time_horizon = ip_score$time_horizon
-    )
-    bs_ipscore$status_at_horizon <- ip_score$status_at_horizon[bs_sample]
-    bs_ipscore$ipc$weights <- bs_ipc$weights
-  }
-  metrics <- get_metrics(bs_ipscore)
-
-  return(metrics)
+  return(score)
 }
 
-
-bootstrap <- function(data, ip_score) {
+bootstrap <- function(ip_object, matchcall, call_env, iterations, progress) {
   b <- lapply_progress(
-    as.list(1:ip_score$bootstrap_iterations),
+    as.list(1:iterations),
     function(x) {
-      bootstrap_iteration(data, ip_score)
+      if (identical(class(ip_object), "ip_score")) {
+        return(bootstrap_iteration(ip_object, matchcall, call_env))
+      } else {
+        stop("unknown class ", class(ip_object), " found for bootstrapping")
+      }
     },
     "bootstrapping",
-    progress = ip_score$bootstrap_progress
+    progress = progress
   )
+
   # transpose results
   # (iteration > metric > model) -> (metric > model > iteration)
 
   # for calibration plot:
   # (iteration > metric > [pred/obs, model]) ->
   # (metric > model > iteration > list(pred = , obs = ))
-  transposed <- lapply(ip_score$metrics, function(m) {
-    P <- lapply(names(ip_score$predictions), function(p) {
+  transposed <- lapply(ip_object$metrics, function(m) {
+    P <- lapply(names(ip_object$predictions), function(p) {
       if (m != "calplot") { # 1 numeric result, simple to combine & transpose
         sapply(b, function(i) i[[m]][[p]])
       } else { # calibration plot, consisting of 2 vectors of preds & obs
@@ -71,31 +61,30 @@ bootstrap <- function(data, ip_score) {
         })
       }
     })
-    names(P) <- names(ip_score$predictions)
+    names(P) <- names(ip_object$predictions)
     P
   })
-  names(transposed) <- ip_score$metrics
+  names(transposed) <- ip_object$metrics
 
   # # summarize
-  conf.int <- lapply(ip_score$metrics, function(m) {
-    CI <- lapply(names(ip_score$predictions), function(p) {
+  conf.int <- lapply(ip_object$metrics, function(m) {
+    CI <- lapply(names(ip_object$predictions), function(p) {
       if (m != "calplot") {
         return(ci(transposed[[m]][[p]], cover = 0.95))
       } else {
         return(NA)
       }
     })
-    names(CI) <- names(ip_score$predictions)
+    names(CI) <- names(ip_object$predictions)
     CI
   })
-  names(conf.int) <- ip_score$metrics
+  names(conf.int) <- ip_object$metrics
 
   list(
     results = conf.int,
     raw = transposed
   )
 }
-
 
 lapply_progress <- function(x, FUN, task_description, progress = TRUE) {
   # same as lapply, but print a progress indicator

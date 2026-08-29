@@ -3,7 +3,10 @@
 
 # ipeval <!-- badges: start -->
 
-[![R-CMD-check](https://github.com/jvelumc/ipeval/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/jvelumc/ipeval/actions/workflows/R-CMD-check.yaml)
+[![CRAN
+status](https://www.r-pkg.org/badges/version/ipeval)](https://CRAN.R-project.org/package=ipeval)
+[![R-CMD-check](https://github.com/survival-lumc/ipeval/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/survival-lumc/ipeval/actions/workflows/R-CMD-check.yaml)
+[![](https://cranlogs.r-pkg.org/badges/grand-total/ipeval)](https://cran.r-project.org/package=ipeval)
 <!-- badges: end -->
 
 Provides methods to evaluate predictive performance of models that
@@ -14,20 +17,28 @@ treatment weighting (IPTW) is used to construct a pseudopopulation in
 which all individuals receive a specified intervention, enabling
 assessment of agreement between predicted risks under the intervention
 and observed outcomes in the pseudo-population corresponding to that
-intervention. Supports binary and time-to-event outcomes under binary
-interventions made at a single time point. Performance measures
-supported are AUC, Brier score, observed-expected ratio, and calibration
-plots. Methods implemented in this pacakge are based on work by [Keogh
-and Van Geloven (2024)](https://doi.org/10.1097/EDE.0000000000001713).
+intervention. Supports interventions with binary or categorical
+treatment levels, applied at a single time point. Performance measures
+supported are AUC (Area Under the receiving operating characteristic
+Curve), Brier score, observed-expected ratio, and calibration plots.
+Methods implemented in this package are based on work by [Keogh and Van
+Geloven (2024)](https://doi.org/10.1097/EDE.0000000000001713).
 
 ## Installation
+
+ipeval can be installed from
+[CRAN](https://CRAN.R-project.org/package=ipeval) with:
+
+``` r
+install.packages("ipeval")
+```
 
 The development version of ipeval can be installed from
 [GitHub](https://github.com/) with:
 
 ``` r
 # install.packages("devtools")
-devtools::install_github("jvelumc/ipeval")
+devtools::install_github("survival-lumc/ipeval")
 ```
 
 ``` r
@@ -158,24 +169,44 @@ ip_score(
   treatment_of_interest = 0
 )
 #> Estimation of the performance of the prediction model in a
-#>  counterfactual (CF) dataset where everyone's treatment A was set to 0.
+#>  pseudopopulation where everyone's treatment A was set to 0.
+#> The pseudopopulation is constructed from 2561 (51.2%) subjects
+#>  ($pseudopop) in data who indeed received treatment level 0. These
+#>  subjects are reweighted to represent the full target population under a
+#>  hypothetical intervention in which everyone received this treatment
+#>  level.
 #> The following assumptions must be satisfied for correct inference:
-#> - Conditional exchangeability requires that the inverse probability of
-#>  treatment weights are sufficient to adjust for confounding between
-#>  treatment and outcome.
-#> - Conditional positivity (assess $ipt$weights for outliers)
-#> - Consistency (including no interference)
-#> - Correctly specified propensity model. Estimated treatment model is
-#>  logit(A) = -0.07 + 2.05*L. See also $ipt$model
 #> 
-#>         model   auc brier oeratio
-#>    null model 0.500 0.245    1.00
-#>        random 0.496 0.335    1.14
-#>   naive model 0.766 0.204    1.20
-#>  causal model 0.766 0.196    1.00
+#> Causal assumptions:
+#> 
+#> - Conditional exchangeability: after adjustment for the covariates used
+#>  to construct the inverse probability of treatment weights (IPTW), i.e.,
+#>  {L}, there is no unmeasured confounding for the relation between
+#>  treatment and outcome.
+#> - Conditional positivity: the probability of receiving treatment level
+#>  0 should be greater than zero for each value (combination) of the
+#>  variable(s) {L} that is observed in the full population. The
+#>  distribution of IPT-weights can be assessed with
+#>  $ipt$weights[$pseudopop$ids].
+#> - Consistency: the observed outcome under the received treatment level
+#>  equals the potential outcome under that treatment level. This includes
+#>  the assumption of no interference between subjects.
+#> 
+#> Modeling assumptions:
+#> 
+#> - Correctly specified propensity model. Estimated treatment model is
+#> logit(A) = -0.07 + 2.05*L. See also $ipt$model.
+#> 
+#> Performance estimates:
+#> 
+#>         model   auc brier scaled_brier oeratio
+#>    null model 0.500 0.245          0.0    1.00
+#>        random 0.496 0.335        -36.3    1.14
+#>   naive model 0.766 0.204         17.1    1.20
+#>  causal model 0.766 0.196         20.3    1.00
 ```
 
-<img src="man/figures/README-unnamed-chunk-7-1.png" width="100%" />
+<img src="man/figures/README-unnamed-chunk-7-1.png" alt="" width="100%" />
 
 And similarly, we can assess performance if everybody had been treated:
 
@@ -193,14 +224,14 @@ ip_score(
   quiet = TRUE
 )
 #> 
-#>         model   auc brier oeratio
-#>    null model 0.500 0.241   1.000
-#>        random 0.533 0.314   0.812
-#>   naive model 0.739 0.218   0.751
-#>  causal model 0.739 0.202   0.930
+#>         model   auc brier scaled_brier oeratio
+#>    null model 0.500 0.241         0.00   1.000
+#>        random 0.533 0.314       -30.32   0.812
+#>   naive model 0.739 0.218         9.44   0.751
+#>  causal model 0.739 0.202        16.05   0.930
 ```
 
-<img src="man/figures/README-unnamed-chunk-8-1.png" width="100%" />
+<img src="man/figures/README-unnamed-chunk-8-1.png" alt="" width="100%" />
 
 The causal model has better calibration and Brier score compared to the
 naive model under both treatment settings. Note that the AUC of the
@@ -212,9 +243,9 @@ we counterfactually set everyone’s treatment status to $0$). While the
 models have different coefficients for P, individuals are ranked in
 exactly the same way.
 
-The function `ip_score()` also supports stabilized weights and
-bootstrapping for confidence intervals around performance measures.
-Right censored survival data and cox models are also supported.
+The function `ip_score()` also supports bootstrapping for confidence
+intervals around performance measures. Right censored survival data and
+cox models are also supported.
 
 ## Traditional validation
 
@@ -242,6 +273,7 @@ observed_score(
 )
 #> 
 #>         model   auc brier oeratio
+#>    null model 0.500 0.250   1.000
 #>        random 0.505 0.331   1.010
 #>   naive model 0.764 0.198   0.998
 #>  causal model 0.741 0.207   1.001
@@ -263,6 +295,6 @@ estimated, using `ip_score()`.
 ## Further reading
 
 A more detailed motivation is given in [this
-vignette](https://jvelumc.github.io/ipeval/articles/ipeval.html). How to
-use this package for survival data is given in [time-to-event
-vignette](https://jvelumc.github.io/ipeval/articles/time-to-event.html)
+vignette](https://survival-lumc.github.io/ipeval/articles/ipeval.html).
+How to use this package for survival data is given in [time-to-event
+vignette](https://survival-lumc.github.io/ipeval/articles/time-to-event.html).
