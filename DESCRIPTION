@@ -1,7 +1,7 @@
 Package: ipeval
 Type: Package
 Title: Interventional Prediction Evaluation
-Version: 0.1.1
+Version: 0.1.2
 Authors@R: c(
     person(
       "Jasper", "van Egeraat",
@@ -48,11 +48,11 @@ VignetteBuilder: knitr
 Config/roxygen2/version: 8.0.0
 RoxygenNote: 7.3.3
 NeedsCompilation: no
-Packaged: 2026-08-29 11:54:51 UTC; jwavanegeraat
+Packaged: 2026-09-13 09:44:36 UTC; jwavanegeraat
 Author: Jasper van Egeraat [aut, cre],
   Nan van Geloven [aut, cph],
   Ruth Keogh [aut, cph],
   Leiden University Medical Center [fnd]
 Maintainer: Jasper van Egeraat <j.w.a.van_egeraat@lumc.nl>
 Repository: CRAN
-Date/Publication: 2026-08-29 17:00:02 UTC
+Date/Publication: 2026-09-13 10:10:01 UTC

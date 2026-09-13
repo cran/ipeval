@@ -1,9 +1,9 @@
-29d250d975a91d59ad355cb01aa7d0c5 *DESCRIPTION
+e320faf6585a0d08aa9818e75cddbfd4 *DESCRIPTION
 ef7ac52d99fd871ce4947c4e2f3a6b4f *NAMESPACE
-58d19e9037339020eb97f3aa91f45e20 *NEWS.md
-8cec1585bc49f4ad2535b13d9fa8cd30 *R/bootstrap.R
-6efb1e6624d535fe6227ae3755384cea *R/helpers.R
-3ff5df7f3fda0cbad70bf7acab2f4cd0 *R/ip_score.R
+f927a3bc9122069c571b907f221ad520 *NEWS.md
+e90993b4a0619056a8a4e8682c5b72f7 *R/bootstrap.R
+ae27c15b03c8063aacc8f6ae41e43a0c *R/helpers.R
+aaad477d7d33b7a0f3f5980b14539919 *R/ip_score.R
 758889b64b0a97168505f4e2a31ef16c *R/ipc_weights.R
 7d93d8cf60ae23b80d228174da21b3c5 *R/ipeval-package.R
 b7d35123b27816924b2e55d3fd525359 *R/ipt_weights.R
@@ -19,11 +19,11 @@ cfdbe238bedd37bde871d23357c87aa2 *build/vignette.rds
 3582f55e014c29b7f9f0840cffdaf510 *inst/doc/ipeval.html
 9cced6f569130b6739096828b10766b8 *inst/doc/time-to-event.R
 88fc37803122728e11cf967c13ef2e71 *inst/doc/time-to-event.Rmd
-e89d44d9699803532fda9f6aa4687048 *inst/doc/time-to-event.html
+27bce1f58d94e2abdbf35533f81d406c *inst/doc/time-to-event.html
 913d82858554f138f53d97747fb53783 *man/figures/README-unnamed-chunk-7-1.png
 2e6f2b9894965b414d8a5c2a1238b75a *man/figures/README-unnamed-chunk-8-1.png
 605e45d1d108f70f709dae1cc660dacb *man/figures/dag.png
-82d4e161811225884f836a1fcebc0bf1 *man/ip_score.Rd
+9d60df6e2f4e7328b2b6f491f526ea52 *man/ip_score.Rd
 aaf1bfdbed3ce898f02b6a8d886ffa38 *man/ipeval-package.Rd
 e892c7f2ec0b3953994674c0faaafdf9 *man/observed_score.Rd
 8cd680ff9d79aa2b1df3cbf43420befe *man/plot.ip_score.Rd
@@ -31,7 +31,7 @@ e892c7f2ec0b3953994674c0faaafdf9 *man/observed_score.Rd
 02a9ecc2b54e889dbb7e6c9c397af0fd *tests/testthat/_snaps/print/calibrationplot-correct.svg
 437930f9ccc3a8f0bcec28f9858a8ea5 *tests/testthat/test-helpers.R
 da38dd6f85d41f7d6ec185de4ce28d7d *tests/testthat/test-ip_score-categorical.R
-2133253624aba2c5c66c1d7e7b53452e *tests/testthat/test-ip_score.R
+ef58991407d6026de9f2a09faa053f1c *tests/testthat/test-ip_score.R
 c2aa66fcdd48ceba98fe1dd4f2a7ee98 *tests/testthat/test-ipc_weights.R
 417707140c9b48f8ee4ce6b6bb983e40 *tests/testthat/test-ipt_weights.R
 9461a38fee6598ba45c6a05e2addc262 *tests/testthat/test-metrics.R
